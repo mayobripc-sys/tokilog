@@ -1,0 +1,98 @@
+"use client"
+import {useEffect,useState} from 'react'
+import {MapPin,LocateFixed,Clock3,LogOut,ArrowRight,KeyRound,Eye,EyeOff,Users,ShieldCheck,ClipboardList,Download,Copy,RefreshCw,Trash2,Check,ExternalLink,Plus,LoaderCircle,LockKeyhole} from 'lucide-react'
+import {day,hour,map,download} from './report'
+async function call(op,key,params={}){
+ const res=await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...params,key,op})})
+ const data=await res.json()
+ if(!res.ok)throw Error(data.error)
+ return data
+}
+function Clock(){
+ const [t,set]=useState(null)
+ useEffect(()=>{set(Date.now());const id=setInterval(()=>set(Date.now()),1000);return()=>clearInterval(id)},[])
+ return <div className="clock"><div>{t?new Intl.DateTimeFormat("ja-JP",{timeZone:"Asia/Tokyo",year:'numeric',month:'long',day:'numeric',weekday:'short'}).format(t):'　'}</div><strong>{t?hour(t).slice(0,5):'--:--'}<small>{t?hour(t).slice(5):':--'}</small></strong><div className="zone"><i/>日本標準時　JST</div></div>
+}
+function Location({r}){
+ return <div className="where"><b>{r.place?'施設候補　'+r.place:r.address||'住所を取得できませんでした'}</b>{r.place&&<div>{r.address||'住所不明'}</div>}<div>{r.lat.toFixed(6)}, {r.lng.toFixed(6)}　±{Math.ceil(r.accuracy)} m</div><a href={map(r)} target="_blank" rel="noreferrer"><MapPin/>地図で確認<ExternalLink/></a></div>
+}
+function Member({token}){
+ const [info,setInfo]=useState(),[fix,F]=useState(false),[busy,B]=useState(''),[err,E]=useState(''),[record,R]=useState()
+ useEffect(()=>{call('info',token).then(setInfo).catch(e=>E(e.message))},[token])
+ async function stamp(){
+ B("位置情報を取得中…");E('');R(null)
+ try{
+ if(!navigator.geolocation)throw Error("位置情報に対応したブラウザで開いてください。")
+ const {coords:{latitude:lat,longitude:lng,accuracy}}=await new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(ok,err=>no(Error(err.code===1?'位置情報の利用を許可してから、もう一度お試しください。':'測位できません。電波のよい場所で再度お試しください。')),{enableHighAccuracy:true,timeout:20000,maximumAge:0}))
+ B("記録を保存中…")
+ R(await call('stamp',token,{lat,lng,accuracy,fix}));F(false)
+ }catch(e){E(e.message)}finally{B('')}
+ }
+ return <main className="member card">{info?<><span className="tag">{info.team}　{info.num}</span><h2>{info.name} さん</h2><Clock/>
+ <button className={'punch '+(fix?'orange':'')} onClick={stamp} disabled={!!busy}>{busy?<LoaderCircle className="spin"/>:<LocateFixed/>}{busy||(fix?'修正として記録':'時間を記録')}</button>
+ <label className="check"><input type="checkbox" checked={fix} disabled={!!busy} onChange={e=>F(e.target.checked)}/>修正として新しく記録する</label>
+ {record&&<section className="receipt" role="status"><h3><Check/>{hour(record.stamp)}　{record.fix?'修正':'通常'}記録を保存しました</h3><Location r={record}/></section>}
+ <p>ボタンを押すと、測位後のサーバー受付時刻と現在地が管理者・担当サブ管理者に共有されます。記録は変更できません。</p><p>住所・施設の検索には座標を外部サービスに送信します。施設名は周辺の候補です。</p></>:!err&&'読み込み中…'}{err&&<p role="alert">{err}</p>}</main>
+}
+export default function Main(){
+ const [key,K]=useState(''),[token,T]=useState(null),[show,S]=useState(false),[data,D]=useState(),[err,E]=useState(''),[busy,B]=useState(false),[tab,A]=useState(0),[result,R]=useState(),[copied,C]=useState(false)
+ const [team,G]=useState(''),[term,Q]=useState(''),[start,U]=useState(''),[end,V]=useState('')
+ useEffect(()=>{const sync=()=>T(location.hash.startsWith('#m=')?location.hash.slice(3):'');sync();window.addEventListener("hashchange",sync);return()=>window.removeEventListener("hashchange",sync)},[])
+ async function run(fn){
+ if(busy)return
+ B(true);E('')
+ try{await fn()}catch(e){E(e.message||'処理できませんでした')}finally{B(false)}
+ }
+ async function load(){
+ let all
+ for(let offset=0;;offset+=250){
+ const block=await call('list',key,{offset})
+ const fields=['records','members','managers']
+ const more=fields.some(k=>block[k].length===250)
+ if(!all)all=block
+ else fields.forEach(k=>all[k].push(...block[k]))
+ if(!more)break
+ }
+ D(all)
+ }
+ const link=code=>location.origin+'/#m='+code
+ const teams=data?[...new Set([...data.members,...data.managers,...data.records].map(m=>m.team))]:[]
+ const rows=data?.records.filter(r=>(!team||team===r.team)&&(!start||day(r.stamp)>=start)&&(!end||day(r.stamp)<=end)&&(r.name+r.num).includes(term.trim()))||[]
+ function issue(e){
+ e.preventDefault()
+ const form=e.currentTarget,fields=Object.fromEntries(new FormData(form))
+ for(const k in fields)fields[k]=fields[k].trim()
+ run(async()=>{
+ const {code}=await call(tab===1?'issue':'manager',key,fields)
+ C(false);R({title:fields.name+(tab===1?' さんの専用URL':' さんのサブ管理者ID'),value:tab===1?link(code):code})
+ form.reset();await load()
+ })
+ }
+ function remove(m){
+ if(confirm(m.name+' さんの'+(tab===1?'URL':'管理権限')+'を削除しますか？ 過去の記録は残ります。'))run(async()=>{await call(tab===1?'remove':'revoke',key,{id:m.token||m.id});await load()})
+ }
+ const error=err&&<p role="alert">{err}</p>
+ return <><header><div className="brand"><img src="/favicon.svg" alt="" width="38" height="38"/>トキログ</div>{data&&!token?<button className="plain" onClick={()=>{K('');D(null);A(0);E('');R(null);G('');Q('');U('');V('');S(false)}} disabled={busy}><LogOut/>ログアウト</button>:<span className="headnote"><Clock3/>時間・位置記録</span>}</header>
+ {token===null?null:token?<Member key={token} token={token}/>:!data?<main className="login card"><div className="art"><Clock/><img src="/city.svg" alt=""/></div>
+ <form onSubmit={e=>{e.preventDefault();run(load)}}>
+ <div className="eyebrow"><ShieldCheck/>管理者専用</div><h1>ログイン</h1>
+ <p>管理者またはサブ管理者のIDを入力してください。</p>
+ <label>管理者ID<div className="password"><KeyRound/><input required autoComplete="current-password" type={show?'text':'password'} placeholder="IDを入力" value={key} onChange={e=>K(e.target.value.trim())}/><button type="button" aria-label="IDの表示切替" className="plain" onClick={()=>S(!show)}>{show?<EyeOff/>:<Eye/>}</button></div></label>
+ {error}<button disabled={busy}>{busy?'確認中…':'ログイン'}<ArrowRight/></button>
+ <div className="hint"><Users/>メンバーの方は、配布された専用URLから記録してください。</div>
+ </form></main>:<main className="admin"><div className="line"><div><span className="eyebrow">{data.root?'全グループ':data.user.team+' ／ サブ管理者'}</span><h1>{data.root?'管理画面':data.user.name+' さん'}</h1></div><button className="secondary" disabled={busy} onClick={()=>run(load)}><RefreshCw className={busy?'spin':''}/>更新</button></div>
+ <nav>{[<ClipboardList/>,<Users/>,<ShieldCheck/>].slice(0,data.root?3:2).map((icon,i)=><button key={i} className={tab===i?'active':''} disabled={busy} onClick={()=>{A(i);R(null);E('')}}>{icon}{['記録一覧','メンバー','サブ管理者'][i]}</button>)}</nav>{error}
+ {tab===0?<section className="card box"><div className="line"><h2>記録一覧 <small>{rows.length} 件</small></h2><button disabled={busy||!rows.length} onClick={()=>run(()=>download(rows))}><Download/>Excel出力</button></div>
+ <div className="fields">{data.root&&<label>グループ<select value={team} onChange={e=>G(e.target.value)}><option value="">すべて</option>{teams.map(t=><option key={t}>{t}</option>)}</select></label>}
+ <label>メンバー<input type="search" value={term} placeholder="名前・番号" onChange={e=>Q(e.target.value)}/></label>
+ <label>開始日<input type="date" value={start} onChange={e=>U(e.target.value)}/></label><label>終了日<input type="date" value={end} onChange={e=>V(e.target.value)}/></label></div>
+ {rows.map(r=><article key={r.id}><div>{day(r.stamp)}<h2>{hour(r.stamp)} <span className={r.fix?'tag fix':'tag'}>{r.fix?'修正':'通常'}</span></h2></div><div><b>{r.name}</b><p>{r.team} ・ {r.num}</p></div><Location r={r}/></article>)}
+ {!rows.length&&<div className="empty"><ClipboardList/>{data.records.length?'条件に合う記録はありません':'まだ記録がありません'}{!data.members.length&&<button className="secondary" onClick={()=>A(1)}><Plus/>メンバー用URLを発行</button>}</div>}</section>:
+ <section className="box card" key={tab}><h2>{tab===1?'メンバー用URLを発行':'サブ管理者を追加'}</h2>
+ <form className="fields" onSubmit={issue}>{tab===1&&<label>番号（6桁）<input name="num" required inputMode="numeric" maxLength={6} pattern="[0-9]{6}" placeholder="000001"/></label>}<label>名前<input name="name" required maxLength={60} placeholder="山田 太郎"/></label><label>所属グループ<input name="team" required list="groups" maxLength={60} defaultValue={data.user.team} readOnly={!data.root} placeholder="選択または新規入力"/></label><datalist id="groups">{teams.map(t=><option key={t}>{t}</option>)}</datalist><button disabled={busy}><Plus/>{tab===1?'URLを発行':'IDを発行'}</button></form>
+ {result&&<section className="receipt"><b>{result.title}</b><p>{tab===2?'IDは今回のみ表示します。管理画面のURLと一緒に本人だけにお渡しください。':'このURLを知っている人は本人として記録できます。本人だけにお渡しください。'}</p><input readOnly onFocus={e=>e.target.select()} value={result.value}/><button onClick={()=>run(async()=>{await navigator.clipboard.writeText(result.value);C(true)})}>{copied?<Check/>:<Copy/>}{copied?'コピー済み':'コピー'}</button>{tab===2&&<p>管理画面　{location.origin}/</p>}</section>}
+ <h3>{tab===1?'発行済みURL':'担当者一覧'}　{(tab===1?data.members:data.managers).length} 件</h3>
+ {(tab===1?data.members:data.managers).map(m=><div className="person" key={m.token||m.id}><div><b>{m.name}</b><p>{m.team}　{m.num}</p></div>{tab===1&&<button className="secondary" onClick={()=>{C(false);R({title:m.name+' さんの専用URL',value:link(m.token)});window.scrollTo(0,0)}}>URLを表示</button>}<button disabled={busy} className="plain danger" onClick={()=>remove(m)}><Trash2/>削除</button></div>)}</section>}
+ </main>}
+ <footer>{token||data?<><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a> · Photon · <a href="https://geoapi.heartrails.com/" target="_blank" rel="noreferrer">HeartRails Geo API</a></>:<><LockKeyhole/>記録の閲覧には管理者IDが必要です</>}</footer></>
+}

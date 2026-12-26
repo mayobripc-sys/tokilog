@@ -1,0 +1,50 @@
+async function locate(lat,lng){
+ let address="",place=""
+ const town=lat>=20&&lat<=46&&lng>=122&&lng<=154?
+ fetch("https://geoapi.heartrails.com/api/json?method=searchByGeoLocation&x="+lng+"&y="+lat,{signal:AbortSignal.timeout(4300)}).then(res=>res.json()).then((data)=>{
+ const a=data.response.location[0]
+ return parseFloat(a.distance)<3000?[a.prefecture,a.city,a.town].join(""):""
+ }).catch(()=>""):""
+ try{
+ const res=await fetch("https://photon.komoot.io/reverse?lat="+lat+"&lon="+lng+"&limit=15",{signal:AbortSignal.timeout(4700)})
+ const list=(await res.json()).features
+ for(const {geometry:{coordinates:[x,y]},properties:p} of list){
+ const distance=111320*Math.hypot((x-lng)*Math.cos(lat*Math.PI/180),y-lat)
+ if(distance>500)continue
+ const line=[p.state,p.county,p.city,p.district,p.locality,p.street,p.housenumber].filter(Boolean)
+ const a=[...new Set(line)].join("")
+ if(!address && a)address=a
+ if(!place && distance<=65 && p.name && ["shop","office","amenity","tourism","building","leisure","craft","healthcare","industrial","railway"].includes(p.osm_key)){
+ place=p.name+"（約"+Math.round(distance)+"m）"
+ }
+ }
+ }catch{}
+ const jp=await town
+ return {address:jp&&(!address.includes(jp)||jp.length>address.length)?jp:address,place}
+}
+async function rpc(payload){
+ const res=await fetch(process.env.SUPABASE_URL+'/rest/v1/rpc/tokilog',{
+ method:'POST',headers:{apikey:process.env.SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},
+ body:JSON.stringify({gate:process.env.TOKILOG_SECRET,p:payload}),signal:AbortSignal.timeout(12000)})
+ if(!res.ok)throw Error('DB')
+ return res.json()
+}
+export default async function handler(req,res){
+ res.setHeader('Cache-Control','private,no-store')
+ const fail=(error,status=400)=>res.status(status).json({error})
+ if(req.method!=='POST'||!req.headers['content-type']?.startsWith('application/json'))return fail('形式エラー',405)
+ try{
+ const {op,key,lat,lng,accuracy,fix,id,team,name,num,offset}=req.body
+ if(typeof key!=='string'||!key||key.length>120)return fail('IDまたはURLが無効です',403)
+ const data={op,key,id,team,name,num,offset}
+ if(op==='stamp'){
+ if(![lat,lng,accuracy].every(Number.isFinite)||Math.abs(lat)>90||Math.abs(lng)>180||accuracy<0)return fail('位置情報を再取得してください')
+ const stamp=Date.now()
+ const m=await rpc({op:'info',key})
+ if(m.error)return fail(m.error,403)
+ Object.assign(data,{lat,lng,accuracy,fix:fix?1:0,stamp,...await locate(lat,lng)})
+ }
+ const result=await rpc(data)
+ return result.error?fail(result.error,403):res.status(200).json(result)
+ }catch{return fail('通信に失敗しました。記録一覧を確認してください。',500)}
+}

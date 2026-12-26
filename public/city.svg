@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 305" fill="none">
+<defs>
+<pattern id="blocks" patternUnits="userSpaceOnUse" width="135" height="95" patternTransform="rotate(-24)">
+<path stroke="#7caaff" stroke-width="3" d="M0 0H135V95H0ZM0 48H135M40 0V48M87 0V95M57 48V95"/>
+<path stroke="#a2caff" stroke-width="6" d="M0 0H135V95"/>
+</pattern>
+<linearGradient id="fade" x2="0" y2="1"><stop stop-color="white" stop-opacity="0"/><stop offset=".53" stop-color="white"/></linearGradient>
+<mask id="m"><rect width="440" height="305" fill="url(#fade)"/></mask>
+</defs>
+<g mask="url(#m)"><rect width="440" height="305" fill="url(#blocks)" opacity=".44"/>
+<path d="M-30 54Q107 49 146 150T270 239Q413 213 470 316" stroke="#2767df" stroke-width="36"/>
+<path d="M-30 54Q107 49 146 150T270 239Q413 213 470 316" stroke="#77caff" stroke-width="27" opacity=".75"/>
+<path d="M-12 274L450 68M54 0L200 320M265 0L413 320" stroke="#a6cafb" stroke-width="8" opacity=".7"/></g>
+<path d="M65 245L176 196Q185 192 181 183L163 143Q159 135 169 131L295 75" stroke="#fff" stroke-width="5" stroke-dasharray="6 10" stroke-linecap="round"/>
+<circle cx="65" cy="245" r="12" fill="#2055cf" stroke="white" stroke-width="5"/>
+<circle cx="295" cy="75" r="37" fill="#fff" opacity=".18"/><circle cx="295" cy="75" r="22" fill="#fff" opacity=".4"/>
+<path d="M295 77C287 68 261 45 261 26A34 34 0 0 1 329 26C329 45 303 68 295 77" transform="translate(0 10)" fill="#fff"/>
+<circle cx="295" cy="37" r="18" fill="#255de0"/><path d="M295 26V37L303 42" stroke="white" stroke-width="4" stroke-linecap="round"/>
+</svg>
