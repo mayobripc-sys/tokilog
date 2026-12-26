@@ -1,6 +1,6 @@
 "use client"
 import {useEffect,useState} from 'react'
-import {MapPin,LocateFixed,Clock3,LogOut,ArrowRight,KeyRound,Eye,EyeOff,Users,ShieldCheck,ClipboardList,Download,Copy,RefreshCw,Trash2,Check,ExternalLink,Plus,LoaderCircle,LockKeyhole} from 'lucide-react'
+import {MapPin,Play,Square,MoveUpRight,MoveDownLeft,Clock3,LogOut,ArrowRight,KeyRound,Eye,EyeOff,Users,ShieldCheck,ClipboardList,Download,Copy,RefreshCw,Trash2,Check,ExternalLink,Plus,LoaderCircle,LockKeyhole} from 'lucide-react'
 import {day,hour,map,download} from './report'
 async function call(op,key,params={}){
  const res=await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...params,key,op})})
@@ -16,23 +16,32 @@ function Clock(){
 function Location({r}){
  return <div className="where"><b>{r.place?'施設候補　'+r.place:r.address||'住所を取得できませんでした'}</b>{r.place&&<div>{r.address||'住所不明'}</div>}<div>{r.lat.toFixed(6)}, {r.lng.toFixed(6)}　±{Math.ceil(r.accuracy)} m</div><a href={map(r)} target="_blank" rel="noreferrer"><MapPin/>地図で確認<ExternalLink/></a></div>
 }
+const actions=[['開始',Play],['終了',Square],['出',MoveUpRight],['戻',MoveDownLeft]]
 function Member({token}){
+ const [selected,select]=useState('')
  const [info,setInfo]=useState(),[fix,F]=useState(false),[busy,B]=useState(''),[err,E]=useState(''),[record,R]=useState()
  useEffect(()=>{call('info',token).then(setInfo).catch(e=>E(e.message))},[token])
- async function stamp(){
+ async function stamp(kind){
+ if(busy)return
+ select(kind)
  B("位置情報を取得中…");E('');R(null)
  try{
  if(!navigator.geolocation)throw Error("位置情報に対応したブラウザで開いてください。")
  const {coords:{latitude:lat,longitude:lng,accuracy}}=await new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(ok,err=>no(Error(err.code===1?'位置情報の利用を許可してから、もう一度お試しください。':'測位できません。電波のよい場所で再度お試しください。')),{enableHighAccuracy:true,timeout:20000,maximumAge:0}))
  B("記録を保存中…")
- R(await call('stamp',token,{lat,lng,accuracy,fix}));F(false)
+ R(await call('stamp',token,{lat,lng,accuracy,fix,kind}));F(false)
  }catch(e){E(e.message)}finally{B('')}
  }
  return <main className="member card">{info?<><span className="tag">{info.team}　{info.num}</span><h2>{info.name} さん</h2><Clock/>
- <button className={'punch '+(fix?'orange':'')} onClick={stamp} disabled={!!busy}>{busy?<LoaderCircle className="spin"/>:<LocateFixed/>}{busy||(fix?'修正として記録':'時間を記録')}</button>
- <label className="check"><input type="checkbox" checked={fix} disabled={!!busy} onChange={e=>F(e.target.checked)}/>修正として新しく記録する</label>
- {record&&<section className="receipt" role="status"><h3><Check/>{hour(record.stamp)}　{record.fix?'修正':'通常'}記録を保存しました</h3><Location r={record}/></section>}
- <p>ボタンを押すと、測位後のサーバー受付時刻と現在地が管理者・担当サブ管理者に共有されます。記録は変更できません。</p><p>住所・施設の検索には座標を外部サービスに送信します。施設名は周辺の候補です。</p></>:!err&&'読み込み中…'}{err&&<p role="alert">{err}</p>}</main>
+ <div className="punchGrid" aria-label="記録の種類" role="group">
+ {actions.map(([kind,Icon])=><button type="button" key={kind} className={'punch'+(busy&&selected===kind?' sending':'')} disabled={!!busy} onClick={()=>stamp(kind)}>
+ {busy&&selected===kind?<LoaderCircle className="spin" aria-hidden/>:<Icon aria-hidden/>}
+ <span>{kind}</span></button>)}
+ </div>
+ <div className="stampStatus" role={err?"alert":"status"}>{busy?selected+'　'+busy:err|| (record?'✓ '+hour(record.stamp)+'　'+record.kind+(record.fix?'（修正）':'')+' を記録しました':fix?'修正する種類を押してください':'')}</div>
+ <label className={fix?"check fixing":"check"}><input type="checkbox" checked={fix} disabled={!!busy} onChange={e=>F(e.target.checked)}/>修正として新しく記録する</label>
+ {record&&<section className="receipt" ><Location r={record}/></section>}
+ <p>ボタンを押すと、測位後のサーバー受付時刻と現在地が管理者・担当サブ管理者に共有されます。記録は変更できません。</p><p>住所・施設の検索には座標を外部サービスに送信します。施設名は周辺の候補です。</p></>:!err&&'読み込み中…'}{!info&&err&&<p role="alert">{err}</p>}</main>
 }
 export default function Main(){
  const [key,K]=useState(''),[token,T]=useState(null),[show,S]=useState(false),[data,D]=useState(),[err,E]=useState(''),[busy,B]=useState(false),[tab,A]=useState(0),[result,R]=useState(),[copied,C]=useState(false)
@@ -86,7 +95,7 @@ export default function Main(){
  <div className="fields">{data.root&&<label>グループ<select value={team} onChange={e=>G(e.target.value)}><option value="">すべて</option>{teams.map(t=><option key={t}>{t}</option>)}</select></label>}
  <label>メンバー<input type="search" value={term} placeholder="名前・番号" onChange={e=>Q(e.target.value)}/></label>
  <label>開始日<input type="date" value={start} onChange={e=>U(e.target.value)}/></label><label>終了日<input type="date" value={end} onChange={e=>V(e.target.value)}/></label></div>
- {rows.map(r=><article key={r.id}><div>{day(r.stamp)}<h2>{hour(r.stamp)} <span className={r.fix?'tag fix':'tag'}>{r.fix?'修正':'通常'}</span></h2></div><div><b>{r.name}</b><p>{r.team} ・ {r.num}</p></div><Location r={r}/></article>)}
+ {rows.map(r=><article key={r.id}><div>{day(r.stamp)}<h2>{hour(r.stamp)} <span className="tag">{r.kind||"未分類"}</span> <span className={r.fix?'tag fix':'tag'}>{r.fix?'修正':'通常'}</span></h2></div><div><b>{r.name}</b><p>{r.team} ・ {r.num}</p></div><Location r={r}/></article>)}
  {!rows.length&&<div className="empty"><ClipboardList/>{data.records.length?'条件に合う記録はありません':'まだ記録がありません'}{!data.members.length&&<button className="secondary" onClick={()=>A(1)}><Plus/>メンバー用URLを発行</button>}</div>}</section>:
  <section className="box card" key={tab}><h2>{tab===1?'メンバー用URLを発行':'サブ管理者を追加'}</h2>
  <form className="fields" onSubmit={issue}>{tab===1&&<label>番号（6桁）<input name="num" required inputMode="numeric" maxLength={6} pattern="[0-9]{6}" placeholder="000001"/></label>}<label>名前<input name="name" required maxLength={60} placeholder="山田 太郎"/></label><label>所属グループ<input name="team" required list="groups" maxLength={60} defaultValue={data.user.team} readOnly={!data.root} placeholder="選択または新規入力"/></label><datalist id="groups">{teams.map(t=><option key={t}>{t}</option>)}</datalist><button disabled={busy}><Plus/>{tab===1?'URLを発行':'IDを発行'}</button></form>
