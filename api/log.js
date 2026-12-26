@@ -34,16 +34,17 @@ export default async function handler(req,res){
  const fail=(error,status=400)=>res.status(status).json({error})
  if(req.method!=='POST'||!req.headers['content-type']?.startsWith('application/json'))return fail('形式エラー',405)
  try{
- const {op,key,lat,lng,accuracy,kind,fix,id,team,name,num,offset}=req.body
+ const {op,key,lat,lng,accuracy,kind,memo="",fix,id,team,name,num,offset}=req.body
  if(typeof key!=='string'||!key||key.length>120)return fail('IDまたはURLが無効です',403)
  const data={op,key,id,team,name,num,offset}
  if(op==='stamp'){
+ if(typeof memo!=='string'||Array.from(memo).length>50||memo.includes('\u0000'))return fail('行動メモは50文字以内で入力してください。')
  if(!['開始','終了','出','戻'].includes(kind))return fail('ページを再読み込みして記録の種類を選んでください。')
  if(![lat,lng,accuracy].every(Number.isFinite)||Math.abs(lat)>90||Math.abs(lng)>180||accuracy<0)return fail('位置情報を再取得してください')
  const stamp=Date.now()
  const m=await rpc({op:'info',key})
  if(m.error)return fail(m.error,403)
- Object.assign(data,{kind,lat,lng,accuracy,fix:fix?1:0,stamp,...await locate(lat,lng)})
+ Object.assign(data,{kind,memo,lat,lng,accuracy,fix:fix?1:0,stamp,...await locate(lat,lng)})
  }
  const result=await rpc(data)
  return result.error?fail(result.error,403):res.status(200).json(result)
