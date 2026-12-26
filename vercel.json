@@ -1,1 +1,40 @@
-{"buildCommand":"npm run build","outputDirectory":"dist","regions":["hnd1"],"headers":[{"source":"/(.*)","headers":[{"key":"X-Frame-Options","value":"DENY"},{"key":"Permissions-Policy","value":"geolocation=(self)"},{"key":"Referrer-Policy","value":"no-referrer"}]}]}
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "regions": [
+    "hnd1"
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "geolocation=(self), camera=(self), microphone=()"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        }
+      ]
+    },
+    {
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    }
+  ],
+  "functions": {
+    "api/log.js": {
+      "maxDuration": 60
+    }
+  }
+}

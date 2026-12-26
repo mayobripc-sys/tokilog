@@ -1,11 +1,13 @@
 "use client"
 import {useEffect,useState} from 'react'
-import {MapPin,Play,Square,MoveUpRight,MoveDownLeft,Clock3,LogOut,ArrowRight,KeyRound,Eye,EyeOff,Users,ShieldCheck,ClipboardList,Download,Copy,RefreshCw,Trash2,Check,ExternalLink,Plus,LoaderCircle,LockKeyhole} from 'lucide-react'
+import {setup,CameraView,Pending} from './Photo.jsx'
+import {device} from './storage.js'
+import {Camera,MapPin,Play,Square,MoveUpRight,MoveDownLeft,Clock3,LogOut,ArrowRight,KeyRound,Eye,EyeOff,Users,ShieldCheck,ClipboardList,Download,Copy,RefreshCw,Trash2,Check,ExternalLink,Plus,LoaderCircle,LockKeyhole} from 'lucide-react'
 import {day,hour,map,download} from './report'
 async function call(op,key,params={}){
  const res=await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...params,key,op})})
  const data=await res.json()
- if(!res.ok)throw Error(data.error)
+ if(!res.ok)throw Object.assign(Error(data.error),{status:res.status})
  return data
 }
 function Clock(){
@@ -21,9 +23,40 @@ function Member({token}){
  const [memo,setMemo]=useState('')
  const [selected,select]=useState('')
  const [info,setInfo]=useState(),[fix,F]=useState(false),[busy,B]=useState(''),[err,E]=useState(''),[record,R]=useState()
- useEffect(()=>{call('info',token).then(setInfo).catch(e=>E(e.message))},[token])
+ const [identity,I]=useState(),[mode,modeSet]=useState(!navigator.onLine),[camera,C]=useState(''),[last,L]=useState(null),[ready,readySet]=useState(false),[offline,O]=useState(!navigator.onLine)
+ useEffect(()=>{
+ let live=true
+ const disconnected=()=>{O(true);modeSet(true)}
+ const connected=()=>{O(false);init()}
+ window.addEventListener('offline',disconnected);window.addEventListener('online',connected)
+ async function init(){
+ const cached=await device('get',token).catch(()=>null)
+ if(!live)return
+ if(cached){I(cached);setInfo(cached.info)}
+ if(!navigator.onLine){if(!cached)E('初回は通信できる場所で専用URLを開いてください。');return}
+ try{
+ const user=await call('info',token)
+ if(!live)return
+ E('');setInfo(user)
+ const entry=await setup(token,user,call)
+ if(live)I(entry)
+ }catch(e){
+ if(!live)return
+ if(e.status===403){I(null);setInfo(null);device('delete',token).catch(()=>{});E(e.message)}
+ else if(cached){O(true);modeSet(true)}
+ else E('写真記録の準備ができません。通信できる場所で通常のブラウザから開き直してください。')
+ }
+ }
+ init()
+ navigator.serviceWorker?.ready.then(()=>{if(live)readySet(true)})
+ return()=>{live=false;window.removeEventListener('online',connected);window.removeEventListener('offline',disconnected)}
+ },[token])
  async function stamp(kind){
  if(busy)return
+ if(mode||offline||!navigator.onLine){
+ if(!identity){E('写真記録の初回準備には通信が必要です。');return}
+ E('');R(null);C(kind);return
+ }
  select(kind)
  B("位置情報を取得中…");E('');R(null)
  try{
@@ -31,22 +64,31 @@ function Member({token}){
  const {coords:{latitude:lat,longitude:lng,accuracy}}=await new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(ok,err=>no(Error(err.code===1?'位置情報の利用を許可してから、もう一度お試しください。':'測位できません。電波のよい場所で再度お試しください。')),{enableHighAccuracy:true,timeout:20000,maximumAge:0}))
  B("記録を保存中…")
  R(await call('stamp',token,{lat,lng,accuracy,fix,kind,memo}));F(false);setMemo('')
- }catch(e){E(e.message)}finally{B('')}
+ }catch(e){E(e.status?e.message:'記録結果を確認できません。圏外では写真記録に切り替えてください。')}finally{B('')}
  }
  return <main className="member card">{info?<><span className="tag">{info.team}　{info.num}</span><h2>{info.name} さん</h2><Clock/>
+ {last&&mode&&<div className="savedPhoto" role="status">✓ {hour(last.stamp)}　{last.kind}の写真を撮影しました</div>}
+ <div className="photoMode">
+ <button type="button" disabled={!!busy||offline} aria-pressed={!mode} onClick={()=>modeSet(false)}>通常記録</button>
+ <button type="button" disabled={!!busy||!identity} aria-pressed={mode} onClick={()=>modeSet(true)}><Camera/>写真記録</button>
+ </div>
+ <div className="modeHint">{!identity?'写真の準備中':mode?'種類を選んで撮影 ・ 管理者へ写真を送信':ready?'圏外での写真記録も利用できます':'ページを開いたまま圏外撮影が可能です'}</div>
  <div className="punchGrid" aria-label="記録の種類" role="group">
  {actions.map(([kind,Icon])=><button type="button" key={kind} className={'punch'+(busy&&selected===kind?' sending':'')} disabled={!!busy} onClick={()=>stamp(kind)}>
  {busy&&selected===kind?<LoaderCircle className="spin" aria-hidden/>:<Icon aria-hidden/>}
  <span>{kind}</span></button>)}
  </div>
+ <Pending token={token} call={call} change={last?.id}/>
  <label className="memo">
  <span>行動メモ <small>任意</small><span className="count">{Array.from(memo).length} / 50文字</span></span>
  <textarea rows={2} maxLength={50} disabled={!!busy} value={memo} placeholder="メモを入力してから上のボタンを押してください" onChange={e=>setMemo(e.target.value)}/>
  </label>
  <div className="stampStatus" role={err?"alert":"status"}>{busy?selected+'　'+busy:err|| (record?'✓ '+hour(record.stamp)+'　'+record.kind+(record.fix?'（修正）':'')+' を記録しました':fix?'修正する種類を押してください':'')}</div>
  <label className={fix?"check fixing":"check"}><input type="checkbox" checked={fix} disabled={!!busy} onChange={e=>F(e.target.checked)}/>修正として新しく記録する</label>
+ {camera&&<CameraView token={token} identity={identity} kind={camera} memo={memo} fix={fix} onCancel={()=>C('')} onSaved={p=>{C('');setMemo('');F(false);L({id:p.id,stamp:p.stamp,kind:p.kind})}}/>}
+
  {record&&<section className="receipt" ><Location r={record}/>{record.memo&&<div className="memoText"><b>行動メモ　</b>{record.memo}</div>}</section>}
- <p>ボタンを押すと、測位後のサーバー受付時刻・現在地・行動メモが管理者・担当サブ管理者に共有されます。記録は変更できません。</p><p>住所・施設の検索には座標を外部サービスに送信します。施設名は周辺の候補です。</p></>:!err&&'読み込み中…'}{!info&&err&&<p role="alert">{err}</p>}</main>
+ <p>通常記録はサーバー受付時刻、写真記録は撮影時の端末時刻を使います。時刻・現在地・行動メモが管理者・担当サブ管理者に共有されます。記録は変更できません。写真は通信復帰後、同じブラウザでこのページを開くと送信されます。送信まではサイトデータを消さないでください。</p><p>住所・施設の検索には座標を外部サービスに送信します。施設名は周辺の候補です。</p></>:!err&&'読み込み中…'}{!info&&err&&<p role="alert">{err}</p>}</main>
 }
 export default function Main(){
  const [key,K]=useState(''),[token,T]=useState(null),[show,S]=useState(false),[data,D]=useState(),[err,E]=useState(''),[busy,B]=useState(false),[tab,A]=useState(0),[result,R]=useState(),[copied,C]=useState(false)
@@ -100,7 +142,7 @@ export default function Main(){
  <div className="fields">{data.root&&<label>グループ<select value={team} onChange={e=>G(e.target.value)}><option value="">すべて</option>{teams.map(t=><option key={t}>{t}</option>)}</select></label>}
  <label>メンバー<input type="search" value={term} placeholder="名前・番号" onChange={e=>Q(e.target.value)}/></label>
  <label>開始日<input type="date" value={start} onChange={e=>U(e.target.value)}/></label><label>終了日<input type="date" value={end} onChange={e=>V(e.target.value)}/></label></div>
- {rows.map(r=><article key={r.id}><div>{day(r.stamp)}<h2>{hour(r.stamp)} <span className="tag">{r.kind||"未分類"}</span> <span className={r.fix?'tag fix':'tag'}>{r.fix?'修正':'通常'}</span></h2></div><div><b>{r.name}</b><p>{r.team} ・ {r.num}</p></div><Location r={r}/>{r.memo&&<div className="memoText"><b>行動メモ　</b>{r.memo}</div>}</article>)}
+ {rows.map(r=><article key={r.id}><div>{day(r.stamp)}<h2>{hour(r.stamp)} <span className="tag">{r.kind||"未分類"}</span> <span className={r.fix?'tag fix':'tag'}>{r.fix?'修正':'通常'}</span></h2></div><div><b>{r.name}</b><p>{r.team} ・ {r.num}</p></div><div><Location r={r}/>{r.uploaded_at&&<div className="mailState"><b>写真記録 ・ 署名確認済み</b><br/>受付 {day(Date.parse(r.uploaded_at))} {hour(Date.parse(r.uploaded_at))}<br/>{r.sent_at?'メール送信済み':'メール送信待ち'}{!r.sent_at&&data.root&&<button className="secondary" disabled={busy} onClick={()=>run(async()=>{await call('retry',key,{id:r.id});await load()})}>写真メールを再送</button>}</div>}</div>{r.memo&&<div className="memoText"><b>行動メモ　</b>{r.memo}</div>}</article>)}
  {!rows.length&&<div className="empty"><ClipboardList/>{data.records.length?'条件に合う記録はありません':'まだ記録がありません'}{!data.members.length&&<button className="secondary" onClick={()=>A(1)}><Plus/>メンバー用URLを発行</button>}</div>}</section>:
  <section className="box card" key={tab}><h2>{tab===1?'メンバー用URLを発行':'サブ管理者を追加'}</h2>
  <form className="fields" onSubmit={issue}>{tab===1&&<label>番号（6桁）<input name="num" required inputMode="numeric" maxLength={6} pattern="[0-9]{6}" placeholder="000001"/></label>}<label>名前<input name="name" required maxLength={60} placeholder="山田 太郎"/></label><label>所属グループ<input name="team" required list="groups" maxLength={60} defaultValue={data.user.team} readOnly={!data.root} placeholder="選択または新規入力"/></label><datalist id="groups">{teams.map(t=><option key={t}>{t}</option>)}</datalist><button disabled={busy}><Plus/>{tab===1?'URLを発行':'IDを発行'}</button></form>

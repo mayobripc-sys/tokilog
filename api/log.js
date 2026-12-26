@@ -1,3 +1,6 @@
+import {enroll,verify} from '../lib/verify.js'
+import {createHash} from 'node:crypto'
+import {deliver} from '../lib/mail.js'
 async function locate(lat,lng){
  let address="",place=""
  const town=lat>=20&&lat<=46&&lng>=122&&lng<=154?
@@ -37,16 +40,34 @@ export default async function handler(req,res){
  const {op,key,lat,lng,accuracy,kind,memo="",fix,id,team,name,num,offset}=req.body
  if(typeof key!=='string'||!key||key.length>120)return fail('IDまたはURLが無効です',403)
  const data={op,key,id,team,name,num,offset}
- if(op==='stamp'){
+ if(!['info','stamp','photo','enroll','retry','list','issue','remove','manager','revoke'].includes(op))return fail('操作できません',403)
+ if(op==='enroll'){
+ const info=await rpc({op:'info',key})
+ if(info.error)return fail(info.error,403)
+ return res.status(200).json(await enroll(key,req.body.publicKey))
+ }
+ if(op==='retry'){
+ const admin=await rpc({op:'list',key,offset:0})
+ if(!admin.root)return fail('管理者のみ再送できます',403)
+ if(!await deliver(rpc,key,id))return fail('再送できません。2分後に再度お試しください。',502)
+ return res.status(200).json({sent:true})
+ }
+ if(op==='stamp'||op==='photo'){
  if(typeof memo!=='string'||Array.from(memo).length>50||memo.includes('\u0000'))return fail('行動メモは50文字以内で入力してください。')
  if(!['開始','終了','出','戻'].includes(kind))return fail('ページを再読み込みして記録の種類を選んでください。')
  if(![lat,lng,accuracy].every(Number.isFinite)||Math.abs(lat)>90||Math.abs(lng)>180||accuracy<0)return fail('位置情報を再取得してください')
- const stamp=Date.now()
+ const stamp=op==='photo'?req.body.stamp:Date.now()
+ if(op==='photo'){
+ if(!await verify(key,req.body))return fail('署名または撮影情報が一致しません。登録できません。',422)
+ data.jpg=req.body.jpg
+ data.proof=createHash('sha256').update(data.jpg,'base64').digest('hex')
+ }
  const m=await rpc({op:'info',key})
  if(m.error)return fail(m.error,403)
  Object.assign(data,{kind,memo,lat,lng,accuracy,fix:fix?1:0,stamp,...await locate(lat,lng)})
  }
  const result=await rpc(data)
+ if(op==='photo'&&!result.error)result.sent=await deliver(rpc,key,result.id,data.proof)
  return result.error?fail(result.error,403):res.status(200).json(result)
  }catch{return fail('通信に失敗しました。記録一覧を確認してください。',500)}
 }
