@@ -5,8 +5,9 @@ import {setup,CameraView,Pending,deviceCall} from './Photo.jsx'
 import {device} from './storage.js'
 import {Camera,MapPin,Play,Square,MoveUpRight,MoveDownLeft,Clock3,LogOut,ArrowRight,KeyRound,Eye,EyeOff,Users,ShieldCheck,ClipboardList,Download,Copy,RefreshCw,Trash2,Check,ExternalLink,Plus,LoaderCircle,LockKeyhole} from 'lucide-react'
 import {day,hour,map,download} from './report'
+const shortcut=typeof document!=="undefined"&&document.documentElement.dataset.admin==="true"
 async function call(op,key,params={}){
- const res=await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...params,key,op})})
+ const res=await fetch('/api/log',{method:'POST',headers:{'Content-Type':'application/json',...(shortcut?{'X-Tokilog-Admin':'1'}:{})},body:JSON.stringify({...params,key,op})})
  const data=await res.json()
  if(!res.ok)throw Object.assign(Error(data.error),{status:res.status})
  return data
@@ -187,7 +188,14 @@ function Member({token}){
 export default function Main(){
  const [key,K]=useState(''),[token,T]=useState(null),[show,S]=useState(false),[data,D]=useState(),[err,E]=useState(''),[busy,B]=useState(false),[tab,A]=useState(0),[result,R]=useState(),[copied,C]=useState(false)
  const [team,G]=useState(''),[term,Q]=useState(''),[start,U]=useState(''),[end,V]=useState('')
- useEffect(()=>{const sync=()=>{
+ const [keep,setKeep]=useState(false)
+ useEffect(()=>{
+ if(shortcut){
+ B(true)
+ load(true).catch(e=>{if(e.status!==401)E(e.message)}).finally(()=>{B(false);T('')})
+ return
+ }
+ const sync=()=>{
  if(standalone()&&!location.hash){
  try{const saved=localStorage.getItem('tokilog-launch');if(/^#m=[0-9a-f]{32}$/.test(saved))history.replaceState(null,'',saved)}catch{}
  }
@@ -195,18 +203,21 @@ export default function Main(){
  async function run(fn){
  if(busy)return
  B(true);E('')
- try{await fn()}catch(e){E(e.message||'処理できませんでした')}finally{B(false)}
+ try{await fn()}catch(e){if(shortcut&&e.status===401){K('');D(null);A(0);R(null);setKeep(false)}E(e.message||'処理できませんでした')}finally{B(false)}
  }
- async function load(){
+ async function load(resume=false,login=false){
+ let auth=resume?null:key
  let all
  for(let offset=0;;offset+=250){
- const block=await call('list',key,{offset})
+ const block=await call('list',auth,{offset,remember:shortcut&&login&&keep})
+ if(block.session)auth={session:block.session}
  const fields=['records','members','managers']
  const more=fields.some(k=>block[k].length===250)
  if(!all)all=block
  else fields.forEach(k=>all[k].push(...block[k]))
  if(!more)break
  }
+ if(shortcut)K(auth)
  D(all)
  }
  const link=code=>location.origin+'/#m='+code
@@ -239,14 +250,15 @@ export default function Main(){
  if(confirm(m.name+' さんの'+(tab===1?'URL':'管理権限')+'を削除しますか？ 過去の記録は残ります。'))run(async()=>{await call(tab===1?'remove':'revoke',key,{id:m.token||m.id});await load()})
  }
  const error=err&&<p role="alert">{err}</p>
- return <><header><div className="brand"><img src="/favicon.svg" alt="" width="38" height="38"/>トキログ</div>{data&&!token?<button className="plain" onClick={()=>{K('');D(null);A(0);E('');R(null);G('');Q('');U('');V('');S(false)}} disabled={busy}><LogOut/>ログアウト</button>:<span className="headnote"><Clock3/>時間・位置記録</span>}</header>
+ return <><header><div className="brand"><img src="/favicon.svg" alt="" width="38" height="38"/>トキログ</div>{data&&!token?<button className="plain" onClick={()=>run(async()=>{if(shortcut)await call('logout',null);setKeep(false);K('');D(null);A(0);E('');R(null);G('');Q('');U('');V('');S(false)})} disabled={busy}><LogOut/>ログアウト</button>:<span className="headnote"><Clock3/>時間・位置記録</span>}</header>
  {token===null?null:token?<Member key={token} token={token}/>:!data?<main className="login card"><div className="art"><Clock/><img src="/city.svg" alt=""/></div>
- <div><LaunchHelp/><form onSubmit={e=>{e.preventDefault();run(load)}}>
- <div className="eyebrow"><ShieldCheck/>管理者専用</div><h1>ログイン</h1>
+ <div>{!shortcut&&<LaunchHelp/>}<form onSubmit={e=>{e.preventDefault();run(()=>load(false,true))}}>
+ <div className="eyebrow"><ShieldCheck/>管理者専用</div><h1>{shortcut?'トキログ管理':'ログイン'}</h1>
  <p>管理者またはグループ管理者のIDを入力してください。</p>
  <label>管理者ID<div className="password"><KeyRound/><input required autoComplete="current-password" type={show?'text':'password'} placeholder="IDを入力" value={key} onChange={e=>K(e.target.value.trim())}/><button type="button" aria-label="IDの表示切替" className="plain" onClick={()=>S(!show)}>{show?<EyeOff/>:<Eye/>}</button></div></label>
+ {shortcut&&<div style={{marginTop:18}}><label className="check"><input type="checkbox" checked={keep} onChange={e=>setKeep(e.target.checked)}/>7日間ログインを維持する</label><small>自分専用の端末でのみ有効にしてください。ログアウトすると解除されます。</small></div>}
  {error}<button disabled={busy}>{busy?'確認中…':'ログイン'}<ArrowRight/></button>
- <div className="hint"><Users/>メンバーの方は、配布された専用URLから記録してください。</div>
+ {shortcut?<div className="hint"><ShieldCheck/>{standalone()?'次回からはこのアイコンで開けます。':'ホーム画面に追加してから、追加したアイコンを開いてログインしてください。'}</div>:<div className="hint"><Users/>メンバーの方は、配布された専用URLから記録してください。</div>}
  </form></div></main>:<main className="admin"><div className="line"><div><span className="eyebrow">{data.root?'全グループ':data.user.team+' ／ グループ管理者'}</span><h1>{data.root?'管理画面':data.user.name+' さん'}</h1></div><button className="secondary" disabled={busy} onClick={()=>run(load)}><RefreshCw className={busy?'spin':''}/>更新</button></div>
  <nav>{[<ClipboardList/>,<Users/>,<ShieldCheck/>].slice(0,data.root?3:2).map((icon,i)=><button key={i} className={tab===i?'active':''} disabled={busy} onClick={()=>{A(i);R(null);E('')}}>{icon}{['記録一覧','メンバー','グループ管理者'][i]}{i===1&&pending.length>0&&<span className="pendingCount">承認待ち {pending.length}</span>}</button>)}</nav>{error}
  {tab===0?<section className="card box"><div className="line"><h2>記録一覧 <small>{rows.length} 件</small></h2><button disabled={busy||!rows.length} onClick={()=>run(()=>download(rows))}><Download/>Excel出力</button></div>

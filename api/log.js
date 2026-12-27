@@ -1,3 +1,4 @@
+import {remember,forget,readSession} from '../lib/admin-session.js'
 import {enroll,verify,checkDevice} from '../lib/verify.js'
 import {createHash} from 'node:crypto'
 import {deliver} from '../lib/mail.js'
@@ -40,8 +41,22 @@ export default async function handler(req,res){
  const fail=(error,status=400)=>res.status(status).json({error})
  if(req.method!=='POST'||!req.headers['content-type']?.startsWith('application/json'))return fail('形式エラー',405)
  try{
- const {op,key,lat,lng,accuracy,kind,memo="",fix,id,team,name,num,offset}=req.body
- if(typeof key!=='string'||!key||key.length>120)return fail('IDまたはURLが無効です',403)
+ const {op,key:input,lat,lng,accuracy,kind,memo="",fix,id,team,name,num,offset}=req.body
+ let key=input
+ const shortcut=req.headers['x-tokilog-admin']==='1'
+ const resume=shortcut&&input===null&&op==='list'&&offset===0
+ const usingSession=shortcut&&input?.session
+ if(shortcut){
+ if(req.headers.origin!=='https://'+req.headers.host)return fail('管理画面を開き直してください。',403)
+ if(op==='logout'){forget(res);return res.status(200).json({ok:true})}
+ if(!['list','approve','reject','release','restore','retry','setMail','issue','remove','manager','revoke'].includes(op))return fail('操作できません',403)
+ if(resume||usingSession){
+ const session=readSession(req)
+ if(!session||(!resume&&session.id!==input.session))return fail('ログインし直してください。',401)
+ key=session.key
+ }
+ }
+ if(typeof key!=='string' ||!key||key.length>120)return fail('IDまたはURLが無効です',403)
  const data={op,key,id,team,name,num,offset}
  if(!['history','device','register','approve','reject','release','restore','info','stamp','photo','enroll','retry','setMail','list','issue','remove','manager','revoke'].includes(op))return fail('操作できません',403)
  if(['history','device','register','stamp','photo'].includes(op)){
@@ -85,6 +100,13 @@ export default async function handler(req,res){
  Object.assign(data,{kind,memo,lat,lng,accuracy,fix:fix?1:0,stamp,...await locate(lat,lng)})
  }
  const result=await rpc(data)
+ if(shortcut&&op==='list'&&offset===0&&!result.error&&typeof result.root==='boolean'){
+ if(resume)result.session=readSession(req).id
+ else if(!usingSession){
+ if(req.body.remember===true)result.session=remember(res,key)
+ else forget(res)
+ }
+ }
  if(op==='photo'&&!result.error)result.sent=await deliver(rpc,key,result.id,data.proof)
  return result.error?fail(result.error,403):res.status(200).json(result)
  }catch{return fail('通信に失敗しました。記録一覧を確認してください。',500)}
