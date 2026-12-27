@@ -1,5 +1,6 @@
 "use client"
 import {useEffect,useState} from 'react'
+import {Install,LaunchHelp,standalone} from './Install.jsx'
 import {setup,CameraView,Pending,deviceCall} from './Photo.jsx'
 import {device} from './storage.js'
 import {Camera,MapPin,Play,Square,MoveUpRight,MoveDownLeft,Clock3,LogOut,ArrowRight,KeyRound,Eye,EyeOff,Users,ShieldCheck,ClipboardList,Download,Copy,RefreshCw,Trash2,Check,ExternalLink,Plus,LoaderCircle,LockKeyhole} from 'lucide-react'
@@ -153,9 +154,9 @@ function Member({token}){
  {identity.deviceId&&<div className="deviceId">{identity.label}　ID {identity.deviceId.slice(0,12)}</div>}
  {identity.review==='pending'?<section className="waitNote" role="status"><b>管理者の承認待ちです</b><p>本人確認のため、上の端末IDを管理者にお伝えください。承認されると自動で記録画面を開きます。</p></section>:
  identity.review==='rejected'?<p>申請は却下されました。心当たりがない場合は管理者にご確認ください。</p>:
- identity.deviceId?<p>この端末は解除済みです。管理者に再登録を依頼してください。</p>:identity.used>=2?<p>すでに2台登録されています。機種変更の場合は、管理者に古い端末の解除を依頼してください。</p>:<>
+ identity.deviceId?<p>この端末は解除済みです。管理者に再登録を依頼してください。</p>:identity.used>=2?<p>すでに2台登録されています。機種変更の場合は、管理者に古い端末の解除を依頼してください。</p>:<Install>
  <p>管理者または所属グループのサブ管理者が承認すると記録できます。同じスマホでも別のブラウザやサイトデータ消去後は別端末扱いになります。</p>
- <button disabled={!!busy} onClick={register}>{busy||'この端末の登録を申請'}</button></>}
+ <button disabled={!!busy} onClick={register}>{busy||'この端末の登録を申請'}</button></Install>}
  <button className="plain" onClick={()=>location.reload()}>登録状況を更新</button></>}
  {err&&<p role="alert">{err}</p>}</main>
  return <main className="member card">{info?<><span className="tag">{info.team}　{info.num}</span><h2>{info.name} さん</h2><div className="deviceId">端末 {identity?.slot} ・ ID {identity?.deviceId?.slice(0,12)}</div><Clock/>
@@ -186,7 +187,11 @@ function Member({token}){
 export default function Main(){
  const [key,K]=useState(''),[token,T]=useState(null),[show,S]=useState(false),[data,D]=useState(),[err,E]=useState(''),[busy,B]=useState(false),[tab,A]=useState(0),[result,R]=useState(),[copied,C]=useState(false)
  const [team,G]=useState(''),[term,Q]=useState(''),[start,U]=useState(''),[end,V]=useState('')
- useEffect(()=>{const sync=()=>T(location.hash.startsWith('#m=')?location.hash.slice(3):'');sync();window.addEventListener("hashchange",sync);return()=>window.removeEventListener("hashchange",sync)},[])
+ useEffect(()=>{const sync=()=>{
+ if(standalone()&&!location.hash){
+ try{const saved=localStorage.getItem('tokilog-launch');if(/^#m=[0-9a-f]{32}$/.test(saved))history.replaceState(null,'',saved)}catch{}
+ }
+ T(location.hash.startsWith('#m=')?location.hash.slice(3):'')};sync();window.addEventListener("hashchange",sync);return()=>window.removeEventListener("hashchange",sync)},[])
  async function run(fn){
  if(busy)return
  B(true);E('')
@@ -229,13 +234,13 @@ export default function Main(){
  const error=err&&<p role="alert">{err}</p>
  return <><header><div className="brand"><img src="/favicon.svg" alt="" width="38" height="38"/>トキログ</div>{data&&!token?<button className="plain" onClick={()=>{K('');D(null);A(0);E('');R(null);G('');Q('');U('');V('');S(false)}} disabled={busy}><LogOut/>ログアウト</button>:<span className="headnote"><Clock3/>時間・位置記録</span>}</header>
  {token===null?null:token?<Member key={token} token={token}/>:!data?<main className="login card"><div className="art"><Clock/><img src="/city.svg" alt=""/></div>
- <form onSubmit={e=>{e.preventDefault();run(load)}}>
+ <div><LaunchHelp/><form onSubmit={e=>{e.preventDefault();run(load)}}>
  <div className="eyebrow"><ShieldCheck/>管理者専用</div><h1>ログイン</h1>
  <p>管理者またはサブ管理者のIDを入力してください。</p>
  <label>管理者ID<div className="password"><KeyRound/><input required autoComplete="current-password" type={show?'text':'password'} placeholder="IDを入力" value={key} onChange={e=>K(e.target.value.trim())}/><button type="button" aria-label="IDの表示切替" className="plain" onClick={()=>S(!show)}>{show?<EyeOff/>:<Eye/>}</button></div></label>
  {error}<button disabled={busy}>{busy?'確認中…':'ログイン'}<ArrowRight/></button>
  <div className="hint"><Users/>メンバーの方は、配布された専用URLから記録してください。</div>
- </form></main>:<main className="admin"><div className="line"><div><span className="eyebrow">{data.root?'全グループ':data.user.team+' ／ サブ管理者'}</span><h1>{data.root?'管理画面':data.user.name+' さん'}</h1></div><button className="secondary" disabled={busy} onClick={()=>run(load)}><RefreshCw className={busy?'spin':''}/>更新</button></div>
+ </form></div></main>:<main className="admin"><div className="line"><div><span className="eyebrow">{data.root?'全グループ':data.user.team+' ／ サブ管理者'}</span><h1>{data.root?'管理画面':data.user.name+' さん'}</h1></div><button className="secondary" disabled={busy} onClick={()=>run(load)}><RefreshCw className={busy?'spin':''}/>更新</button></div>
  <nav>{[<ClipboardList/>,<Users/>,<ShieldCheck/>].slice(0,data.root?3:2).map((icon,i)=><button key={i} className={tab===i?'active':''} disabled={busy} onClick={()=>{A(i);R(null);E('')}}>{icon}{['記録一覧','メンバー','サブ管理者'][i]}{i===1&&pending.length>0&&<span className="pendingCount">承認待ち {pending.length}</span>}</button>)}</nav>{error}
  {tab===0?<section className="card box"><div className="line"><h2>記録一覧 <small>{rows.length} 件</small></h2><button disabled={busy||!rows.length} onClick={()=>run(()=>download(rows))}><Download/>Excel出力</button></div>
  <div className="fields">{data.root&&<label>グループ<select value={team} onChange={e=>G(e.target.value)}><option value="">すべて</option>{teams.map(t=><option key={t}>{t}</option>)}</select></label>}

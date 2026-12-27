@@ -86,3 +86,15 @@ article>div:has(.where){min-width:0}
 .historyTime .back{background:#eee8ff;color:#5936ac}
 .historyEntry .memoText{margin-bottom:7px}
 .historyEntry .where{font-size:13px}
+.install{padding:16px 0 0;border-top:1px solid #dde5f3}
+.install img{border-radius:14px}
+.install h3{margin:4px 0 8px;font-size:19px}
+.install>p{text-align:center;margin:6px auto 14px;font-size:14px}
+.install .steps{background:#f0f5ff;border-radius:12px;padding:14px;text-align:left;font-size:14px;line-height:1.7}
+.steps ol{margin:6px 0;padding-left:22px}
+.steps li{padding:3px}
+.steps svg{vertical-align:middle;color:#2358de}
+.steps p{color:#1744a4;font-weight:bold}
+.install button[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.install button.plain{color:#254fba;text-decoration:underline;margin-bottom:0}
+.login form.launchHelp{padding:22px 7% 4px;background:#edf4ff}

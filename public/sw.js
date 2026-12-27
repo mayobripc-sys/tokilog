@@ -1,5 +1,5 @@
 const version='tokilog-__BUILD__'
-const shell=['/','/app.css','/app.js','/favicon.svg','/city.svg']
+const shell=['/','/app.css','/app.js','/favicon.svg','/city.svg','/manifest.webmanifest','/icon-180.png','/icon-192.png','/icon-512.png']
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(version)
  await cache.addAll(shell.map(path=>new Request(path,{cache:'reload'})))
