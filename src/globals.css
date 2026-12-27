@@ -72,3 +72,17 @@ article>div:has(.where){min-width:0}
 .reviewActions button{min-width:85px}
 .reviewActions .danger{background:white;border:1px solid #ebc3bd}
 @media(max-width:600px){.reviewActions{width:100%}.reviewActions button{flex:1}.requestList{padding:12px}.admin nav{align-items:stretch}}
+.myHistory{margin-top:22px;padding-top:18px;border-top:1px solid #dee5f0;text-align:left}
+.myHistory h2 small{display:inline-block;font-size:12px}
+.myHistory .line button{min-height:38px;padding:7px 11px;gap:6px;flex-shrink:0}
+.myHistory .historyNotice{background:#fff5df;color:#73450c;border-left:4px solid #e0a02e;padding:11px 12px;border-radius:6px;font-weight:600;margin:12px 0}
+.historyRange{font-size:13px;color:#526786;font-variant-numeric:tabular-nums}
+.myHistory h3{margin:16px 0 0;background:#edf3ff;color:#234ba0;border-radius:8px;padding:6px 10px;font-size:15px}
+.historyEntry{border-bottom:1px solid #e4eaf4;padding:13px 3px;overflow-wrap:anywhere}
+.historyTime{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.historyTime time{font:700 20px/1.3 Arial;font-variant-numeric:tabular-nums;color:#142c4e}
+.historyTime .start{background:#d9f5ec;color:#036756}
+.historyTime .finish{background:#ffe5e5;color:#ab2733}
+.historyTime .back{background:#eee8ff;color:#5936ac}
+.historyEntry .memoText{margin-bottom:7px}
+.historyEntry .where{font-size:13px}

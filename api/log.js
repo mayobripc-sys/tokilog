@@ -40,8 +40,8 @@ export default async function handler(req,res){
  const {op,key,lat,lng,accuracy,kind,memo="",fix,id,team,name,num,offset}=req.body
  if(typeof key!=='string'||!key||key.length>120)return fail('IDまたはURLが無効です',403)
  const data={op,key,id,team,name,num,offset}
- if(!['device','register','approve','reject','release','restore','info','stamp','photo','enroll','retry','list','issue','remove','manager','revoke'].includes(op))return fail('操作できません',403)
- if(['device','register','stamp','photo'].includes(op)){
+ if(!['history','device','register','approve','reject','release','restore','info','stamp','photo','enroll','retry','list','issue','remove','manager','revoke'].includes(op))return fail('操作できません',403)
+ if(['history','device','register','stamp','photo'].includes(op)){
  data.fingerprint=await checkDevice(op,key,req.body)
  if(!data.fingerprint)return fail('端末を確認できません。端末時刻を確認し、再読み込みしてください。',409)
  if(op==='register'){

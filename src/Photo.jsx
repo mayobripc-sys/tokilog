@@ -78,7 +78,7 @@ export function CameraView({kind,token,identity,memo,fix,onCancel,onSaved}){
  <button className="shutter" onClick={capture} disabled={!fresh||!active||busy}><Camera/>{busy?'保存中…':'撮影して「'+kind+'」を記録'}</button></div></section>
 }
 
-export function Pending({token,call,change,identity}){
+export function Pending({token,call,change,identity,onRegistered}){
  const [queue,Q]=useState([]),[message,M]=useState(''),[working,W]=useState(false)
  const running=useRef(false),again=useRef(false)
  async function sync(){
@@ -92,18 +92,20 @@ export function Pending({token,call,change,identity}){
  if(!rows.length)return
  if(!navigator.onLine){M('端末に保存しました。通信が戻ったらこのページを開いてください。');return}
  W(true);M('')
- let mailPending=false,reason=''
+ let mailPending=false,reason='',registered=false
  for(const row of rows){
  const p=await photos('get',row.key)
  if(!p)continue
  if(row.key!==token+':'+p.id){reason='保存された写真を照合できません。';continue}
  try{
  const result=await deviceCall(call,'photo',token,identity,p)
+ registered=true
  if(!result.sent)mailPending=true
  await photos('delete',row.key)
  Q(prev=>prev.filter(x=>x.key!==row.key))
  }catch(e){reason=e.status?e.message:'通信できません。端末に保存した写真は後で再送できます。';if(!e.status)break}
  }
+ if(registered)onRegistered()
  M(reason||(mailPending?'登録済み。写真メールは送信待ちです。管理者画面から再送できます。':'写真を登録し、管理者宛てにメールを送信しました。'))
  }catch{M('端末の保存領域を利用できません。')}finally{running.current=false;W(false);if(again.current){again.current=false;sync()}}
  }

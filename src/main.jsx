@@ -19,7 +19,64 @@ function Location({r}){
  return <div className="where"><b>{r.place?'施設候補　'+r.place:r.address||'住所を取得できませんでした'}</b>{r.place&&<div>{r.address||'住所不明'}</div>}<div>{r.lat.toFixed(6)}, {r.lng.toFixed(6)}　±{Math.ceil(r.accuracy)} m</div><a href={map(r)} target="_blank" rel="noreferrer"><MapPin/>地図で確認<ExternalLink/></a></div>
 }
 const actions=[['開始',Play],['終了',Square],['出',MoveUpRight],['戻',MoveDownLeft]]
+const kindStyle={'開始':'start','終了':'finish','出':'out','戻':'back'}
+function MemberHistory({token,identity,revision}){
+ const [page,setPage]=useState(null),[message,setMessage]=useState(''),[loading,setLoading]=useState(true),[version,reload]=useState(0)
+ const refresh=()=>reload(v=>v+1)
+ useEffect(()=>{
+ let live=true,timer
+ const wake=()=>{if(!document.hidden){setPage(null);refresh()}}
+ const hide=()=>setPage(null)
+ const visibility=()=>document.hidden?hide():wake()
+ async function load(){
+ setLoading(true);setMessage('')
+ try{
+ if(!navigator.onLine)throw Error()
+ const items=new Map()
+ let first
+ for(let offset=0;;offset+=250){
+ const started=Date.now()
+ const block=await deviceCall(call,'history',token,identity,{offset})
+ if(!live)return
+ if(!first){
+ first=block
+ timer=setTimeout(()=>{setPage(null);refresh()},Math.max(100,block.end-block.serverTime-(Date.now()-started)))
+ }
+ if(first.start!==block.start){setPage(null);refresh();return}
+ for(const row of block.records)items.set(row.id,row)
+ if(block.records.length<250)break
+ }
+ setPage({start:first.start,end:first.end,rows:[...items.values()]})
+ }catch(e){
+ if(!live)return
+ setPage(null);setMessage(e.status?e.message:'通信できる場所で「更新」を押してください。')
+ }finally{if(live)setLoading(false)}
+ }
+ load()
+ window.addEventListener('online',wake)
+ window.addEventListener('pageshow',wake)
+ window.addEventListener('pagehide',hide)
+ document.addEventListener('visibilitychange',visibility)
+ return()=>{live=false;clearTimeout(timer);window.removeEventListener('online',wake);window.removeEventListener('pageshow',wake);window.removeEventListener('pagehide',hide);document.removeEventListener('visibilitychange',visibility)}
+ },[token,identity,revision,version])
+ return <section className="myHistory" aria-label="自分の記録一覧">
+ <div className="line"><h2>自分の記録 <small>直近10日間</small></h2>
+ <button type="button" className="secondary" onClick={refresh} disabled={loading}><RefreshCw className={loading?'spin':''}/>更新</button></div>
+ <p className="historyNotice">直近10日を超えると見れなくなります。10日以内に所定の帳票に転記ください。</p>
+ <div role="status" className="historyRange">{message||(loading?'読み込み中…':page&&day(page.start)+' 〜 '+day(page.end-1)+'　'+page.rows.length+'件')}</div>
+ {page?.rows.length===0&&<p>この期間の記録はありません。</p>}
+ {page?.rows.map((r,i)=><div key={r.id}>
+ {(!i||day(page.rows[i-1].stamp)!==day(r.stamp))&&<h3>{new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'long',day:'numeric',weekday:'short'}).format(r.stamp)}</h3>}
+ <div className="historyEntry">
+ <div className="historyTime"><time>{hour(r.stamp)}</time><span className={'tag '+kindStyle[r.kind]}>{r.kind||'未分類'}</span>{!!r.fix&&<span className="tag fix">修正</span>}{r.photo&&<small>写真</small>}</div>
+ {r.memo&&<div className="memoText">{r.memo}</div>}
+ <Location r={r}/>
+ </div></div>)}
+ </section>
+}
 function Member({token}){
+ const [revision,updateHistory]=useState(0)
+ const saved=()=>updateHistory(v=>v+1)
  const [memo,setMemo]=useState('')
  const [selected,select]=useState('')
  const [info,setInfo]=useState(),[fix,F]=useState(false),[busy,B]=useState(''),[err,E]=useState(''),[record,R]=useState()
@@ -86,7 +143,7 @@ function Member({token}){
  if(!navigator.geolocation)throw Error("位置情報に対応したブラウザで開いてください。")
  const {coords:{latitude:lat,longitude:lng,accuracy}}=await new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(ok,err=>no(Error(err.code===1?'位置情報の利用を許可してから、もう一度お試しください。':'測位できません。電波のよい場所で再度お試しください。')),{enableHighAccuracy:true,timeout:20000,maximumAge:0}))
  B("記録を保存中…")
- R(await deviceCall(call,'stamp',token,identity,{lat,lng,accuracy,fix,kind,memo}));F(false);setMemo('')
+ R(await deviceCall(call,'stamp',token,identity,{lat,lng,accuracy,fix,kind,memo}));saved();F(false);setMemo('')
  }catch(e){E(e.status?e.message:'記録結果を確認できません。圏外では写真記録に切り替えてください。')}finally{B('')}
  }
  if(info&&!identity?.slot)return <main className="member card enroll">
@@ -113,7 +170,7 @@ function Member({token}){
  {busy&&selected===kind?<LoaderCircle className="spin" aria-hidden/>:<Icon aria-hidden/>}
  <span>{kind}</span></button>)}
  </div>
- <Pending identity={identity} token={token} call={call} change={last?.id}/>
+ <Pending onRegistered={saved} identity={identity} token={token} call={call} change={last?.id}/>
  <label className="memo">
  <span>行動メモ <small>任意</small><span className="count">{Array.from(memo).length} / 50文字</span></span>
  <textarea rows={2} maxLength={50} disabled={!!busy} value={memo} placeholder="メモを入力してから上のボタンを押してください" onChange={e=>setMemo(e.target.value)}/>
@@ -123,7 +180,8 @@ function Member({token}){
  {camera&&<CameraView token={token} identity={identity} kind={camera} memo={memo} fix={fix} onCancel={()=>C('')} onSaved={p=>{C('');setMemo('');F(false);L({id:p.id,stamp:p.stamp,kind:p.kind})}}/>}
 
  {record&&<section className="receipt" ><Location r={record}/>{record.memo&&<div className="memoText"><b>行動メモ　</b>{record.memo}</div>}</section>}
- <p>通常記録はサーバー受付時刻、写真記録は撮影時の端末時刻を使います。時刻・現在地・行動メモが管理者・担当サブ管理者に共有されます。記録は変更できません。写真は通信復帰後、同じブラウザでこのページを開くと送信されます。送信まではサイトデータを消さないでください。</p><p>住所・施設の検索には座標を外部サービスに送信します。施設名は周辺の候補です。</p></>:!err&&'読み込み中…'}{!info&&err&&<p role="alert">{err}</p>}</main>
+ <p>通常記録はサーバー受付時刻、写真記録は撮影時の端末時刻を使います。時刻・現在地・行動メモが管理者・担当サブ管理者に共有されます。記録は変更できません。写真は通信復帰後、同じブラウザでこのページを開くと送信されます。送信まではサイトデータを消さないでください。</p><p>住所・施設の検索には座標を外部サービスに送信します。施設名は周辺の候補です。</p>
+ <MemberHistory token={token} identity={identity} revision={revision}/></>:!err&&'読み込み中…'}{!info&&err&&<p role="alert">{err}</p>}</main>
 }
 export default function Main(){
  const [key,K]=useState(''),[token,T]=useState(null),[show,S]=useState(false),[data,D]=useState(),[err,E]=useState(''),[busy,B]=useState(false),[tab,A]=useState(0),[result,R]=useState(),[copied,C]=useState(false)
