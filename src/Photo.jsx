@@ -1,16 +1,31 @@
 import {useState,useEffect,useRef} from 'react'
 import {Camera,CloudUpload,X} from 'lucide-react'
-import {base64,signed,algorithm,curve,attach} from '../lib/proof.js'
+import {base64,signed,deviceMessage,algorithm,curve,attach} from '../lib/proof.js'
 import {device,photos} from './storage.js'
 import {day,hour} from './report.js'
 
-export async function setup(token,info,call){
+export async function deviceCall(call,op,token,identity,params={}){
+ const payload={id:crypto.randomUUID(),...params,publicKey:identity.publicKey,at:Date.now()}
+ if(op==='photo'&&params.publicKey!==identity.publicKey)throw Object.assign(Error('撮影した端末から送信してください。'),{status:403})
+ payload.deviceSig=base64(await crypto.subtle.sign(algorithm,identity.privateKey,deviceMessage(op,token,payload)))
+ return call(op,token,payload)
+}
+export async function setup(token,info,call,register=false){
  const previous=await device('get',token)
- if(previous?.privateKey)return previous
- const pair=await crypto.subtle.generateKey(curve,false,['sign','verify'])
- const publicKey=base64(await crypto.subtle.exportKey('spki',pair.publicKey))
- const certificate=await call('enroll',token,{publicKey})
- const entry={info,publicKey,privateKey:pair.privateKey,...certificate}
+ const shared='member:'+JSON.stringify([info.team,info.num])
+ let pair=await device('get',shared)
+ if(!pair){
+ if(previous?.privateKey)pair={privateKey:previous.privateKey,publicKey:previous.publicKey}
+ else{
+ const generated=await crypto.subtle.generateKey(curve,false,['sign','verify'])
+ pair={privateKey:generated.privateKey,publicKey:base64(await crypto.subtle.exportKey('spki',generated.publicKey))}
+ }
+ try{await device('add',pair,shared)}catch(e){if(e.name!=='ConstraintError')throw e;pair=await device('get',shared)}
+ }
+ const keys=previous?.privateKey?{privateKey:previous.privateKey,publicKey:previous.publicKey}:pair
+ const state=await deviceCall(call,register?'register':'device',token,keys)
+ const certificate=previous?.certificate?{certificate:previous.certificate,issued:previous.issued}:await call('enroll',token,{publicKey:keys.publicKey})
+ const entry={info,...keys,...certificate,...state}
  await device('put',entry,token)
  return entry
 }
@@ -63,7 +78,7 @@ export function CameraView({kind,token,identity,memo,fix,onCancel,onSaved}){
  <button className="shutter" onClick={capture} disabled={!fresh||!active||busy}><Camera/>{busy?'保存中…':'撮影して「'+kind+'」を記録'}</button></div></section>
 }
 
-export function Pending({token,call,change}){
+export function Pending({token,call,change,identity}){
  const [queue,Q]=useState([]),[message,M]=useState(''),[working,W]=useState(false)
  const running=useRef(false),again=useRef(false)
  async function sync(){
@@ -83,7 +98,7 @@ export function Pending({token,call,change}){
  if(!p)continue
  if(row.key!==token+':'+p.id){reason='保存された写真を照合できません。';continue}
  try{
- const result=await call('photo',token,p)
+ const result=await deviceCall(call,'photo',token,identity,p)
  if(!result.sent)mailPending=true
  await photos('delete',row.key)
  Q(prev=>prev.filter(x=>x.key!==row.key))

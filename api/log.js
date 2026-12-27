@@ -1,4 +1,4 @@
-import {enroll,verify} from '../lib/verify.js'
+import {enroll,verify,checkDevice} from '../lib/verify.js'
 import {createHash} from 'node:crypto'
 import {deliver} from '../lib/mail.js'
 async function locate(lat,lng){
@@ -40,7 +40,17 @@ export default async function handler(req,res){
  const {op,key,lat,lng,accuracy,kind,memo="",fix,id,team,name,num,offset}=req.body
  if(typeof key!=='string'||!key||key.length>120)return fail('IDまたはURLが無効です',403)
  const data={op,key,id,team,name,num,offset}
- if(!['info','stamp','photo','enroll','retry','list','issue','remove','manager','revoke'].includes(op))return fail('操作できません',403)
+ if(!['device','register','release','restore','info','stamp','photo','enroll','retry','list','issue','remove','manager','revoke'].includes(op))return fail('操作できません',403)
+ if(['device','register','stamp','photo'].includes(op)){
+ data.fingerprint=await checkDevice(op,key,req.body)
+ if(!data.fingerprint)return fail('端末を確認できません。端末時刻を確認し、再読み込みしてください。',409)
+ if(op==='register'){
+ const ua=req.headers['user-agent']||''
+ const os=/iPhone/.test(ua)?'iPhone':/Android/.test(ua)?'Android':/iPad/.test(ua)?'iPad':/Windows/.test(ua)?'Windows':/Macintosh/.test(ua)?'Mac・iPad':'その他'
+ const browser=/Edg/.test(ua)?'Edge':/CriOS|Chrome/.test(ua)?'Chrome':/FxiOS|Firefox/.test(ua)?'Firefox':/Safari/.test(ua)?'Safari':'ブラウザ'
+ data.label=os+' / '+browser
+ }
+ }
  if(op==='enroll'){
  const info=await rpc({op:'info',key})
  if(info.error)return fail(info.error,403)

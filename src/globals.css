@@ -57,3 +57,10 @@ article>div:has(.where){min-width:0}
 @media(max-width:760px){article>div:has(.where){grid-column:span 2}.member .clock{padding:3px 0 8px}.member .zone{display:none}.member .clock strong{font-size:clamp(36px,6svh,50px)}}
 @media(orientation:portrait){.punch{height:clamp(83px,calc((100svh - 446px)/2),155px)}}
 .savedPhoto{color:#036756;font-size:14px;font-weight:600;margin:4px 0 10px}
+.deviceList{background:#f4f7fb;border-radius:12px;margin:0 0 16px;padding:10px 14px}
+.deviceList summary{cursor:pointer;font-size:14px;color:#2251ab;font-weight:600}
+.deviceList .line{margin-top:10px;border-top:1px solid #d9e4f3;padding:10px 0}
+.deviceList button{flex-shrink:0}
+.deviceId{color:#526786;font:13px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
+.enroll button{margin:8px auto;width:100%}
+.enroll h3{justify-content:center}
