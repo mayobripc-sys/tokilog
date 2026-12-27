@@ -51,9 +51,25 @@ function Member({token}){
  navigator.serviceWorker?.ready.then(()=>{if(live)readySet(true)})
  return()=>{live=false;window.removeEventListener('online',connected);window.removeEventListener('offline',disconnected)}
  },[token])
+ useEffect(()=>{
+ if(identity?.review!=='pending'||offline)return
+ let live=true,running=false
+ async function refresh(){
+ if(document.hidden||running)return
+ running=true
+ try{
+ const entry=await setup(token,info,call)
+ if(live){I(entry);E('')}
+ }catch(e){if(live)E(e.status?e.message:'承認状況を確認できません。通信状態を確認してください。')}
+ finally{running=false}
+ }
+ const timer=setInterval(refresh,15000)
+ document.addEventListener('visibilitychange',refresh)
+ return()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',refresh)}
+ },[identity?.review,offline,token,info])
  async function register(){
  if(busy)return
- B('登録中…');E('')
+ B('申請中…');E('')
  try{I(await setup(token,info,call,true))}
  catch(e){E(e.message)}
  finally{B('')}
@@ -76,10 +92,13 @@ function Member({token}){
  if(info&&!identity?.slot)return <main className="member card enroll">
  <span className="tag">{info.team}　{info.num}</span><h2>{info.name} さん</h2>
  {!identity?!err&&'端末を確認中…':offline?'初回登録は通信できる場所で行ってください。':<>
- <h3>端末登録　{identity.used} / 2台</h3>
- {identity.deviceId?<p>この端末は解除済みです。管理者に再登録を依頼してください。</p>:identity.used>=2?<p>すでに2台登録されています。機種変更の場合は、管理者に古い端末の解除を依頼してください。</p>:<>
- <p>お使いのスマホで登録してください。別ブラウザやサイトデータの消去後は別の端末として扱われます。共有端末では登録しないでください。</p>
- <button disabled={!!busy} onClick={register}>{busy||'この端末を登録'}</button></>}
+ <h3>端末登録　承認済み {identity.used} / 2台</h3>
+ {identity.deviceId&&<div className="deviceId">{identity.label}　ID {identity.deviceId.slice(0,12)}</div>}
+ {identity.review==='pending'?<section className="waitNote" role="status"><b>管理者の承認待ちです</b><p>本人確認のため、上の端末IDを管理者にお伝えください。承認されると自動で記録画面を開きます。</p></section>:
+ identity.review==='rejected'?<p>申請は却下されました。心当たりがない場合は管理者にご確認ください。</p>:
+ identity.deviceId?<p>この端末は解除済みです。管理者に再登録を依頼してください。</p>:identity.used>=2?<p>すでに2台登録されています。機種変更の場合は、管理者に古い端末の解除を依頼してください。</p>:<>
+ <p>管理者または所属グループのサブ管理者が承認すると記録できます。同じスマホでも別のブラウザやサイトデータ消去後は別端末扱いになります。</p>
+ <button disabled={!!busy} onClick={register}>{busy||'この端末の登録を申請'}</button></>}
  <button className="plain" onClick={()=>location.reload()}>登録状況を更新</button></>}
  {err&&<p role="alert">{err}</p>}</main>
  return <main className="member card">{info?<><span className="tag">{info.team}　{info.num}</span><h2>{info.name} さん</h2><div className="deviceId">端末 {identity?.slot} ・ ID {identity?.deviceId?.slice(0,12)}</div><Clock/>
@@ -140,9 +159,11 @@ export default function Main(){
  form.reset();await load()
  })
  }
- function manageDevice(d){
- const action=d.slot?'解除':'再登録'
- if(confirm('端末ID '+d.id.slice(0,12)+' を'+action+'しますか？'+(d.slot?' 未送信の写真がある場合は先に送信してください。':'')))run(async()=>{await call(d.slot?'release':'restore',key,{id:d.id});await load()})
+ const pending=[...new Map((data?.members||[]).flatMap(m=>(m.devices||[]).filter(d=>d.review==='pending').map(d=>[d.id,{m,d}]))).values()]
+ function manageDevice(m,d,op){
+ const action={approve:'承認',reject:'却下',restore:'再承認',release:'解除'}[op]
+ const note=op==='release'?'未送信の写真がある場合は先に送信してください。':op==='reject'?'この端末から記録できなくなります。':'本人の画面と端末IDが一致することを確認してください。'
+ if(confirm(m.name+' さん（'+m.team+'・'+m.num+'）の端末 '+d.id.slice(0,12)+' を'+action+'しますか？\n'+note))run(async()=>{await call(op,key,{id:d.id});await load()})
  }
  function remove(m){
  if(confirm(m.name+' さんの'+(tab===1?'URL':'管理権限')+'を削除しますか？ 過去の記録は残ります。'))run(async()=>{await call(tab===1?'remove':'revoke',key,{id:m.token||m.id});await load()})
@@ -157,21 +178,34 @@ export default function Main(){
  {error}<button disabled={busy}>{busy?'確認中…':'ログイン'}<ArrowRight/></button>
  <div className="hint"><Users/>メンバーの方は、配布された専用URLから記録してください。</div>
  </form></main>:<main className="admin"><div className="line"><div><span className="eyebrow">{data.root?'全グループ':data.user.team+' ／ サブ管理者'}</span><h1>{data.root?'管理画面':data.user.name+' さん'}</h1></div><button className="secondary" disabled={busy} onClick={()=>run(load)}><RefreshCw className={busy?'spin':''}/>更新</button></div>
- <nav>{[<ClipboardList/>,<Users/>,<ShieldCheck/>].slice(0,data.root?3:2).map((icon,i)=><button key={i} className={tab===i?'active':''} disabled={busy} onClick={()=>{A(i);R(null);E('')}}>{icon}{['記録一覧','メンバー','サブ管理者'][i]}</button>)}</nav>{error}
+ <nav>{[<ClipboardList/>,<Users/>,<ShieldCheck/>].slice(0,data.root?3:2).map((icon,i)=><button key={i} className={tab===i?'active':''} disabled={busy} onClick={()=>{A(i);R(null);E('')}}>{icon}{['記録一覧','メンバー','サブ管理者'][i]}{i===1&&pending.length>0&&<span className="pendingCount">承認待ち {pending.length}</span>}</button>)}</nav>{error}
  {tab===0?<section className="card box"><div className="line"><h2>記録一覧 <small>{rows.length} 件</small></h2><button disabled={busy||!rows.length} onClick={()=>run(()=>download(rows))}><Download/>Excel出力</button></div>
  <div className="fields">{data.root&&<label>グループ<select value={team} onChange={e=>G(e.target.value)}><option value="">すべて</option>{teams.map(t=><option key={t}>{t}</option>)}</select></label>}
  <label>メンバー<input type="search" value={term} placeholder="名前・番号" onChange={e=>Q(e.target.value)}/></label>
  <label>開始日<input type="date" value={start} onChange={e=>U(e.target.value)}/></label><label>終了日<input type="date" value={end} onChange={e=>V(e.target.value)}/></label></div>
  {rows.map(r=><article key={r.id}><div>{day(r.stamp)}<h2>{hour(r.stamp)} <span className="tag">{r.kind||"未分類"}</span> <span className={r.fix?'tag fix':'tag'}>{r.fix?'修正':'通常'}</span></h2></div><div><b>{r.name}</b><p>{r.team} ・ {r.num}</p>{r.device_id&&<div className="deviceId">{r.device_label}<br/>ID {r.device_id.slice(0,12)}</div>}</div><div><Location r={r}/>{r.uploaded_at&&<div className="mailState"><b>写真記録 ・ 署名確認済み</b><br/>受付 {day(Date.parse(r.uploaded_at))} {hour(Date.parse(r.uploaded_at))}<br/>{r.sent_at?'メール送信済み':'メール送信待ち'}{!r.sent_at&&data.root&&<button className="secondary" disabled={busy} onClick={()=>run(async()=>{await call('retry',key,{id:r.id});await load()})}>写真メールを再送</button>}</div>}</div>{r.memo&&<div className="memoText"><b>行動メモ　</b>{r.memo}</div>}</article>)}
  {!rows.length&&<div className="empty"><ClipboardList/>{data.records.length?'条件に合う記録はありません':'まだ記録がありません'}{!data.members.length&&<button className="secondary" onClick={()=>A(1)}><Plus/>メンバー用URLを発行</button>}</div>}</section>:
- <section className="box card" key={tab}><h2>{tab===1?'メンバー用URLを発行':'サブ管理者を追加'}</h2>
+ <section className="box card" key={tab}>
+ {tab===1&&pending.length>0&&<section className="requestList">
+ <h2>端末の承認待ち　{pending.length}件</h2>
+ <p>申請者に端末IDを確認してから承認してください。承認できるのは1人2台までです。</p>
+ {pending.map(({m,d})=><div className="requestRow" key={d.id}>
+ <div><b>{m.name} さん</b>　{m.team} ・ {m.num}<div>{d.label}</div><b className="deviceId">ID {d.id.slice(0,12)}</b><br/><small>申請　{day(Date.parse(d.registered))} {hour(Date.parse(d.registered))}</small></div>
+ <div className="reviewActions"><button disabled={busy} onClick={()=>manageDevice(m,d,'approve')}><Check/>承認</button><button disabled={busy} className="secondary danger" onClick={()=>manageDevice(m,d,'reject')}>却下</button></div>
+ </div>)}</section>}
+ <h2>{tab===1?'メンバー用URLを発行':'サブ管理者を追加'}</h2>
  <form className="fields" onSubmit={issue}>{tab===1&&<label>番号（6桁）<input name="num" required inputMode="numeric" maxLength={6} pattern="[0-9]{6}" placeholder="000001"/></label>}<label>名前<input name="name" required maxLength={60} placeholder="山田 太郎"/></label><label>所属グループ<input name="team" required list="groups" maxLength={60} defaultValue={data.user.team} readOnly={!data.root} placeholder="選択または新規入力"/></label><datalist id="groups">{teams.map(t=><option key={t}>{t}</option>)}</datalist><button disabled={busy}><Plus/>{tab===1?'URLを発行':'IDを発行'}</button></form>
- {result&&<section className="receipt"><b>{result.title}</b><p>{tab===2?'IDは今回のみ表示します。管理画面のURLと一緒に本人だけにお渡しください。':'このURLを知っている人は本人として記録できます。本人だけにお渡しください。'}</p><input readOnly onFocus={e=>e.target.select()} value={result.value}/><button onClick={()=>run(async()=>{await navigator.clipboard.writeText(result.value);C(true)})}>{copied?<Check/>:<Copy/>}{copied?'コピー済み':'コピー'}</button>{tab===2&&<p>管理画面　{location.origin}/</p>}</section>}
+ {result&&<section className="receipt"><b>{result.title}</b><p>{tab===2?'IDは今回のみ表示します。管理画面のURLと一緒に本人だけにお渡しください。':'本人だけにお渡しください。新しい端末は登録申請と管理者の承認が必要です。'}</p><input readOnly onFocus={e=>e.target.select()} value={result.value}/><button onClick={()=>run(async()=>{await navigator.clipboard.writeText(result.value);C(true)})}>{copied?<Check/>:<Copy/>}{copied?'コピー済み':'コピー'}</button>{tab===2&&<p>管理画面　{location.origin}/</p>}</section>}
  <h3>{tab===1?'発行済みURL':'担当者一覧'}　{(tab===1?data.members:data.managers).length} 件</h3>
  {(tab===1?data.members:data.managers).map(m=><section key={m.token||m.id}><div className="person"><div><b>{m.name}</b><p>{m.team}　{m.num}</p></div>{tab===1&&<button className="secondary" onClick={()=>{C(false);R({title:m.name+' さんの専用URL',value:link(m.token)});window.scrollTo(0,0)}}>URLを表示</button>}<button disabled={busy} className="plain danger" onClick={()=>remove(m)}><Trash2/>削除</button></div>
  {tab===1&&<details className="deviceList"><summary>登録端末　{(m.devices||[]).filter(d=>d.slot).length} / 2台</summary>
- {!m.devices?.length&&<p>本人が専用URLから端末を登録すると表示されます。</p>}
- {m.devices?.map(d=><div className="line" key={d.id}><div><b>{d.slot?'端末 '+d.slot:'解除済み'}　{d.label}</b><div className="deviceId">ID {d.id.slice(0,12)}</div><small>{d.last_seen?'最終利用':'登録日'}　{day(Date.parse(d.last_seen||d.registered))} {hour(Date.parse(d.last_seen||d.registered))}</small></div><button className={d.slot?'plain danger':'secondary'} disabled={busy} onClick={()=>manageDevice(d)}>{d.slot?'解除':'再登録'}</button></div>)}</details>}</section>)}</section>}
+ {!m.devices?.length&&<p>本人が専用URLから登録を申請すると表示されます。</p>}
+ {m.devices?.map(d=><div className="line" key={d.id}>
+ <div><b>{d.slot?'端末 '+d.slot+' ・ 承認済み':d.review==='pending'?'承認待ち':d.review==='rejected'?'却下済み':'解除済み'}　{d.label}</b>
+ <div className="deviceId">ID {d.id.slice(0,12)}</div>
+ <small>{d.last_seen?'最終利用':'申請・登録'}　{day(Date.parse(d.last_seen||d.registered))} {hour(Date.parse(d.last_seen||d.registered))}</small>
+ {d.reviewed_at&&<div><small>処理　{d.reviewed_by}　{day(Date.parse(d.reviewed_at))} {hour(Date.parse(d.reviewed_at))}</small></div>}</div>
+ {d.review!=='pending'&&<button className={d.slot?'plain danger':'secondary'} disabled={busy} onClick={()=>manageDevice(m,d,d.slot?'release':'restore')}>{d.slot?'解除':'再承認'}</button>}</div>)}</details>}</section>)}</section>}
  </main>}
  <footer>{token||data?<><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a> · Photon · <a href="https://geoapi.heartrails.com/" target="_blank" rel="noreferrer">HeartRails Geo API</a></>:<><LockKeyhole/>記録の閲覧には管理者IDが必要です</>}</footer></>
 }

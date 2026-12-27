@@ -64,3 +64,11 @@ article>div:has(.where){min-width:0}
 .deviceId{color:#526786;font:13px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
 .enroll button{margin:8px auto;width:100%}
 .enroll h3{justify-content:center}
+.pendingCount{font-size:12px;padding:2px 7px;border-radius:12px;background:#ffdd9e;color:#643709;white-space:nowrap}
+.requestList,.waitNote{margin:14px 0 26px;padding:18px;border:1px solid #f1d39e;border-radius:14px;background:#fffbf0;overflow-wrap:anywhere}
+.waitNote p,.requestList p{margin:8px 0;color:#574728}
+.requestRow,.reviewActions{display:flex;align-items:center;gap:12px}
+.requestRow{justify-content:space-between;border-top:1px solid #efdebf;padding:14px 0 4px;flex-wrap:wrap;margin-top:14px}
+.reviewActions button{min-width:85px}
+.reviewActions .danger{background:white;border:1px solid #ebc3bd}
+@media(max-width:600px){.reviewActions{width:100%}.reviewActions button{flex:1}.requestList{padding:12px}.admin nav{align-items:stretch}}
