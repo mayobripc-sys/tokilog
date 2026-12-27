@@ -74,7 +74,7 @@ export function CameraView({kind,token,identity,memo,fix,onCancel,onSaved}){
  <div className="cameraInner"><div className="line"><h2>{kind} {fix?'・修正':''}　{hour(now)}</h2><button className="secondary" disabled={busy} onClick={onCancel}><X/>閉じる</button></div>
  <video ref={video} muted autoPlay playsInline onPlaying={()=>A(true)} />
  <div role="status">{problem||(fresh?'GPS精度 ±'+Math.ceil(pos.accuracy)+' m':'GPSを取得中…')}</div>
- <p>撮影後、通信可能になると管理者に写真・時刻・位置・メモを送ります。周囲の人や個人情報の写り込みにご注意ください。</p>
+ <p>撮影後、通信可能になると所属グループのサブ管理者に写真・時刻・位置・メモを送ります。周囲の人や個人情報の写り込みにご注意ください。</p>
  <button className="shutter" onClick={capture} disabled={!fresh||!active||busy}><Camera/>{busy?'保存中…':'撮影して「'+kind+'」を記録'}</button></div></section>
 }
 
@@ -106,7 +106,7 @@ export function Pending({token,call,change,identity,onRegistered}){
  }catch(e){reason=e.status?e.message:'通信できません。端末に保存した写真は後で再送できます。';if(!e.status)break}
  }
  if(registered)onRegistered()
- M(reason||(mailPending?'登録済み。写真メールは送信待ちです。管理者画面から再送できます。':'写真を登録し、管理者宛てにメールを送信しました。'))
+ M(reason||(mailPending?'登録済み。写真メールは送信待ちです。管理者画面から再送できます。':'写真を登録し、担当サブ管理者宛てにメールを送信しました。'))
  }catch{M('端末の保存領域を利用できません。')}finally{running.current=false;W(false);if(again.current){again.current=false;sync()}}
  }
  useEffect(()=>{

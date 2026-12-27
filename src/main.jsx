@@ -165,7 +165,7 @@ function Member({token}){
  <button type="button" disabled={!!busy||offline} aria-pressed={!mode} onClick={()=>modeSet(false)}>通常記録</button>
  <button type="button" disabled={!!busy||!identity} aria-pressed={mode} onClick={()=>modeSet(true)}><Camera/>写真記録</button>
  </div>
- <div className="modeHint">{!identity?'写真の準備中':mode?'種類を選んで撮影 ・ 管理者へ写真を送信':ready?'圏外での写真記録も利用できます':'ページを開いたまま圏外撮影が可能です'}</div>
+ <div className="modeHint">{!identity?'写真の準備中':mode?'種類を選んで撮影 ・ サブ管理者へ写真を送信':ready?'圏外での写真記録も利用できます':'ページを開いたまま圏外撮影が可能です'}</div>
  <div className="punchGrid" aria-label="記録の種類" role="group">
  {actions.map(([kind,Icon])=><button type="button" key={kind} className={'punch'+(busy&&selected===kind?' sending':'')} disabled={!!busy} onClick={()=>stamp(kind)}>
  {busy&&selected===kind?<LoaderCircle className="spin" aria-hidden/>:<Icon aria-hidden/>}
@@ -181,7 +181,7 @@ function Member({token}){
  {camera&&<CameraView token={token} identity={identity} kind={camera} memo={memo} fix={fix} onCancel={()=>C('')} onSaved={p=>{C('');setMemo('');F(false);L({id:p.id,stamp:p.stamp,kind:p.kind})}}/>}
 
  {record&&<section className="receipt" ><Location r={record}/>{record.memo&&<div className="memoText"><b>行動メモ　</b>{record.memo}</div>}</section>}
- <p>通常記録はサーバー受付時刻、写真記録は撮影時の端末時刻を使います。時刻・現在地・行動メモが管理者・担当サブ管理者に共有されます。記録は変更できません。写真は通信復帰後、同じブラウザでこのページを開くと送信されます。送信まではサイトデータを消さないでください。</p><p>住所・施設の検索には座標を外部サービスに送信します。施設名は周辺の候補です。</p>
+ <p>通常記録はサーバー受付時刻、写真記録は撮影時の端末時刻を使います。時刻・現在地・行動メモが管理者・担当サブ管理者に共有されます。記録は変更できません。写真は所属グループのサブ管理者宛てに送信します。通信復帰後、同じブラウザでこのページを開くと送信されます。送信まではサイトデータを消さないでください。</p><p>住所・施設の検索には座標を外部サービスに送信します。施設名は周辺の候補です。</p>
  <MemberHistory token={token} identity={identity} revision={revision}/></>:!err&&'読み込み中…'}{!info&&err&&<p role="alert">{err}</p>}</main>
 }
 export default function Main(){
@@ -212,10 +212,17 @@ export default function Main(){
  const link=code=>location.origin+'/#m='+code
  const teams=data?[...new Set([...data.members,...data.managers,...data.records].map(m=>m.team))]:[]
  const rows=data?.records.filter(r=>(!team||team===r.team)&&(!start||day(r.stamp)>=start)&&(!end||day(r.stamp)<=end)&&(r.name+r.num).includes(term.trim()))||[]
+ function saveMail(e,m){
+ e.preventDefault()
+ const email=e.currentTarget.elements.email.value.trim()
+ if(!confirm(m.team+' ／ '+m.name+' さんの写真送信先を'+(email?'「'+email+'」に設定':'解除')+'しますか？'))return
+ run(async()=>{await call('setMail',key,{id:m.id,email});await load();alert(email?'写真送信先を保存しました。':'写真送信先を解除しました。')})
+ }
  function issue(e){
  e.preventDefault()
  const form=e.currentTarget,fields=Object.fromEntries(new FormData(form))
  for(const k in fields)fields[k]=fields[k].trim()
+ if(tab===2&&fields.email&&!confirm(fields.team+' ／ '+fields.name+' さんの写真送信先を「'+fields.email+'」に設定してIDを発行しますか？'))return
  run(async()=>{
  const {code}=await call(tab===1?'issue':'manager',key,fields)
  C(false);R({title:fields.name+(tab===1?' さんの専用URL':' さんのサブ管理者ID'),value:tab===1?link(code):code})
@@ -246,7 +253,7 @@ export default function Main(){
  <div className="fields">{data.root&&<label>グループ<select value={team} onChange={e=>G(e.target.value)}><option value="">すべて</option>{teams.map(t=><option key={t}>{t}</option>)}</select></label>}
  <label>メンバー<input type="search" value={term} placeholder="名前・番号" onChange={e=>Q(e.target.value)}/></label>
  <label>開始日<input type="date" value={start} onChange={e=>U(e.target.value)}/></label><label>終了日<input type="date" value={end} onChange={e=>V(e.target.value)}/></label></div>
- {rows.map(r=><article key={r.id}><div>{day(r.stamp)}<h2>{hour(r.stamp)} <span className="tag">{r.kind||"未分類"}</span> <span className={r.fix?'tag fix':'tag'}>{r.fix?'修正':'通常'}</span></h2></div><div><b>{r.name}</b><p>{r.team} ・ {r.num}</p>{r.device_id&&<div className="deviceId">{r.device_label}<br/>ID {r.device_id.slice(0,12)}</div>}</div><div><Location r={r}/>{r.uploaded_at&&<div className="mailState"><b>写真記録 ・ 署名確認済み</b><br/>受付 {day(Date.parse(r.uploaded_at))} {hour(Date.parse(r.uploaded_at))}<br/>{r.sent_at?'メール送信済み':'メール送信待ち'}{!r.sent_at&&data.root&&<button className="secondary" disabled={busy} onClick={()=>run(async()=>{await call('retry',key,{id:r.id});await load()})}>写真メールを再送</button>}</div>}</div>{r.memo&&<div className="memoText"><b>行動メモ　</b>{r.memo}</div>}</article>)}
+ {rows.map(r=><article key={r.id}><div>{day(r.stamp)}<h2>{hour(r.stamp)} <span className="tag">{r.kind||"未分類"}</span> <span className={r.fix?'tag fix':'tag'}>{r.fix?'修正':'通常'}</span></h2></div><div><b>{r.name}</b><p>{r.team} ・ {r.num}</p>{r.device_id&&<div className="deviceId">{r.device_label}<br/>ID {r.device_id.slice(0,12)}</div>}</div><div><Location r={r}/>{r.uploaded_at&&<div className="mailState"><b>写真記録 ・ 署名確認済み</b><br/>受付 {day(Date.parse(r.uploaded_at))} {hour(Date.parse(r.uploaded_at))}<br/>{r.sent_at?'メール送信済み':'メール送信待ち'}{!r.sent_at&&data.root&&(!data.managers.some(m=>m.team===r.team&&m.photo_email)?<p>送信先未設定。「サブ管理者」で登録してください。</p>:<button className="secondary" disabled={busy} onClick={()=>run(async()=>{await call('retry',key,{id:r.id});await load()})}>写真メールを再送</button>)}</div>}</div>{r.memo&&<div className="memoText"><b>行動メモ　</b>{r.memo}</div>}</article>)}
  {!rows.length&&<div className="empty"><ClipboardList/>{data.records.length?'条件に合う記録はありません':'まだ記録がありません'}{!data.members.length&&<button className="secondary" onClick={()=>A(1)}><Plus/>メンバー用URLを発行</button>}</div>}</section>:
  <section className="box card" key={tab}>
  {tab===1&&pending.length>0&&<section className="requestList">
@@ -257,10 +264,12 @@ export default function Main(){
  <div className="reviewActions"><button disabled={busy} onClick={()=>manageDevice(m,d,'approve')}><Check/>承認</button><button disabled={busy} className="secondary danger" onClick={()=>manageDevice(m,d,'reject')}>却下</button></div>
  </div>)}</section>}
  <h2>{tab===1?'メンバー用URLを発行':'サブ管理者を追加'}</h2>
- <form className="fields" onSubmit={issue}>{tab===1&&<label>番号（6桁）<input name="num" required inputMode="numeric" maxLength={6} pattern="[0-9]{6}" placeholder="000001"/></label>}<label>名前<input name="name" required maxLength={60} placeholder="山田 太郎"/></label><label>所属グループ<input name="team" required list="groups" maxLength={60} defaultValue={data.user.team} readOnly={!data.root} placeholder="選択または新規入力"/></label><datalist id="groups">{teams.map(t=><option key={t}>{t}</option>)}</datalist><button disabled={busy}><Plus/>{tab===1?'URLを発行':'IDを発行'}</button></form>
+ <form className="fields" onSubmit={issue}>{tab===1&&<label>番号（6桁）<input name="num" required inputMode="numeric" maxLength={6} pattern="[0-9]{6}" placeholder="000001"/></label>}<label>名前<input name="name" required maxLength={60} placeholder="山田 太郎"/></label><label>所属グループ<input name="team" required list="groups" maxLength={60} defaultValue={data.user.team} readOnly={!data.root} placeholder="選択または新規入力"/></label>{tab===2&&<label>写真送信先（任意）<input type="email" name="email" maxLength={254} autoComplete="off" autoCapitalize="none" placeholder="メールアドレス"/></label>}<datalist id="groups">{teams.map(t=><option key={t}>{t}</option>)}</datalist><button disabled={busy}><Plus/>{tab===1?'URLを発行':'IDを発行'}</button></form>
  {result&&<section className="receipt"><b>{result.title}</b><p>{tab===2?'IDは今回のみ表示します。管理画面のURLと一緒に本人だけにお渡しください。':'本人だけにお渡しください。新しい端末は登録申請と管理者の承認が必要です。'}</p><input readOnly onFocus={e=>e.target.select()} value={result.value}/><button onClick={()=>run(async()=>{await navigator.clipboard.writeText(result.value);C(true)})}>{copied?<Check/>:<Copy/>}{copied?'コピー済み':'コピー'}</button>{tab===2&&<p>管理画面　{location.origin}/</p>}</section>}
+ {tab===2&&<p>写真は同じグループでメールアドレスを登録したサブ管理者全員に、個別に送信します。送信先がない場合は送信待ちになります。設定後、記録一覧の「写真メールを再送」を押してください。</p>}
  <h3>{tab===1?'発行済みURL':'担当者一覧'}　{(tab===1?data.members:data.managers).length} 件</h3>
  {(tab===1?data.members:data.managers).map(m=><section key={m.token||m.id}><div className="person"><div><b>{m.name}</b><p>{m.team}　{m.num}</p></div>{tab===1&&<button className="secondary" onClick={()=>{C(false);R({title:m.name+' さんの専用URL',value:link(m.token)});window.scrollTo(0,0)}}>URLを表示</button>}<button disabled={busy} className="plain danger" onClick={()=>remove(m)}><Trash2/>削除</button></div>
+ {tab===2&&<form key={m.photo_email||'unset'} onSubmit={e=>saveMail(e,m)} style={{display:'flex',flexWrap:'wrap',alignItems:'end',gap:10,marginTop:12}}><label style={{flex:'1 1 220px'}}>写真送信先メールアドレス（{m.photo_email?'登録済み':'未設定'}）<input name="email" type="email" autoComplete="off" autoCapitalize="none" maxLength={254} defaultValue={m.photo_email||''} placeholder="空欄で保存すると解除"/></label><button disabled={busy}>保存</button></form>}
  {tab===1&&<details className="deviceList"><summary>登録端末　{(m.devices||[]).filter(d=>d.slot).length} / 2台</summary>
  {!m.devices?.length&&<p>本人が専用URLから登録を申請すると表示されます。</p>}
  {m.devices?.map(d=><div className="line" key={d.id}>

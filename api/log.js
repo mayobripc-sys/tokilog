@@ -32,6 +32,9 @@ async function rpc(payload){
  if(!res.ok)throw Error('DB')
  return res.json()
 }
+function validEmail(s){
+ return typeof s==='string'&&s.length<=254&&s===s.trim()&&!s.includes('..')&&/^[A-Za-z0-9_+%-]+(?:\.[A-Za-z0-9_+%-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/.test(s)
+}
 export default async function handler(req,res){
  res.setHeader('Cache-Control','private,no-store')
  const fail=(error,status=400)=>res.status(status).json({error})
@@ -40,7 +43,7 @@ export default async function handler(req,res){
  const {op,key,lat,lng,accuracy,kind,memo="",fix,id,team,name,num,offset}=req.body
  if(typeof key!=='string'||!key||key.length>120)return fail('IDまたはURLが無効です',403)
  const data={op,key,id,team,name,num,offset}
- if(!['history','device','register','approve','reject','release','restore','info','stamp','photo','enroll','retry','list','issue','remove','manager','revoke'].includes(op))return fail('操作できません',403)
+ if(!['history','device','register','approve','reject','release','restore','info','stamp','photo','enroll','retry','setMail','list','issue','remove','manager','revoke'].includes(op))return fail('操作できません',403)
  if(['history','device','register','stamp','photo'].includes(op)){
  data.fingerprint=await checkDevice(op,key,req.body)
  if(!data.fingerprint)return fail('端末を確認できません。端末時刻を確認し、再読み込みしてください。',409)
@@ -50,6 +53,11 @@ export default async function handler(req,res){
  const browser=/Edg/.test(ua)?'Edge':/CriOS|Chrome/.test(ua)?'Chrome':/FxiOS|Firefox/.test(ua)?'Firefox':/Safari/.test(ua)?'Safari':'ブラウザ'
  data.label=os+' / '+browser
  }
+ }
+ if(op==='manager'||op==='setMail'){
+ const email=req.body.email??''
+ if(email!==''&&!validEmail(email))return fail('送信先にはメールアドレスを1件入力してください。')
+ data.email=email
  }
  if(op==='enroll'){
  const info=await rpc({op:'info',key})
